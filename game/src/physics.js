@@ -3,6 +3,55 @@
 import { DRIFT_TIERS, PHYSICS, TOTAL_LAPS } from './config.js';
 import { evaluateShortcutSurface, evaluateTrackFrame, findNearestTrackPoint } from './tracks.js';
 
+export function triggerSingleSpinHit(kart, attackerId = null, sourceKind = 'hazard') {
+  if (kart.finished || kart.warpTimer > 0 || kart.invulnTimer > 0 || kart.spinTimer > 0) {
+    return false;
+  }
+  if (kart.shieldTimer > 0) {
+    kart.shieldTimer = 0;
+    kart.invulnTimer = 0.85;
+    kart.events.push({ type: 'shield_block', sourceKind });
+    return false;
+  }
+  // Exact single 360-degree spinout with clean recovery and post-hit immunity
+  kart.spinTimer = PHYSICS.spinDuration;
+  kart.spinAngle = 0;
+  kart.invulnTimer = PHYSICS.invulnDuration;
+  kart.drifting = false;
+  kart.driftDir = 0;
+  kart.driftCharge = 0;
+  kart.driftTier = 0;
+  kart.heading = wrapAngle(kart.heading + kart.driftSlip);
+  kart.driftSlip = 0;
+  kart.boostTimer = kart.boostPower = 0;
+  kart.grounded = false;
+  kart.speed = Math.min(kart.speed * 0.32, 16.0);
+  kart.vy = Math.max(kart.vy, 5.2);
+  kart.events.push({ type: 'spin_hit', attackerId, sourceKind });
+  return true;
+}
+
+export function chargeDriftTurbo(kart, steerInput, dt) {
+  const apexCommit = (steerInput * kart.driftDir) > 0.2 ? 1.28 : 0.86;
+  kart.driftCharge += dt * apexCommit;
+  let newTier = 0;
+  for (const spec of DRIFT_TIERS) {
+    if (kart.driftCharge >= spec.chargeTime) newTier = spec.tier;
+  }
+  if (newTier > kart.driftTier) {
+    kart.driftTier = newTier;
+    kart.events.push({ type: 'drift_tier_up', tier: newTier });
+  }
+}
+
+export function launchShortcutBoost(kart, shortcut) {
+  kart.vy = PHYSICS.rampImpulse;
+  kart.grounded = false;
+  kart.rampCooldown = 1.4;
+  triggerBoost(kart, 1.15, 22.0, 0xfbbf24, 'RAMP BOOST!');
+  kart.events.push({ type: 'ramp_jump', name: shortcut.name });
+}
+
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -93,31 +142,6 @@ export function triggerBoost(kart, duration, power, colorHex, label = 'BOOST!') 
   kart.events.push({ type: 'boost', label, colorHex, power });
 }
 
-export function triggerSingleSpinHit(kart, attackerId = null, sourceKind = 'hazard') {
-  if (kart.warpTimer > 0 || kart.invulnTimer > 0 || kart.spinTimer > 0) {
-    return false;
-  }
-  if (kart.shieldTimer > 0) {
-    kart.shieldTimer = 0;
-    kart.invulnTimer = 0.85;
-    kart.events.push({ type: 'shield_block', sourceKind });
-    return false;
-  }
-  // Exact single 360-degree spinout with clean recovery and post-hit immunity
-  kart.spinTimer = PHYSICS.spinDuration;
-  kart.spinAngle = 0;
-  kart.invulnTimer = PHYSICS.invulnDuration;
-  kart.drifting = false;
-  kart.driftDir = 0;
-  kart.driftCharge = 0;
-  kart.driftTier = 0;
-  kart.boostTimer = 0;
-  kart.speed = Math.min(kart.speed * 0.32, 16.0);
-  kart.vy = Math.max(kart.vy, 5.2);
-  kart.events.push({ type: 'spin_hit', attackerId, sourceKind });
-  return true;
-}
-
 export function stepKartPhysics(kart, control, track, dt, raceTime, racingActive) {
   kart.events.length = 0;
 
@@ -145,12 +169,12 @@ export function stepKartPhysics(kart, control, track, dt, raceTime, racingActive
     // Ease-out cubic so spin starts snappy and settles cleanly facing forward
     const eased = 1 - Math.pow(1 - frac, 2.2);
     kart.spinAngle = eased * Math.PI * 2;
-    if (kart.spinTimer <= 0) kart.spinAngle = 0;
+
   } else {
     kart.spinAngle = 0;
   }
 
-  const spinning = kart.spinTimer > 0;
+  const spinning = kart.spinAngle > 0;
   const boosting = kart.boostTimer > 0 || kart.warpTimer > 0;
 
   if (kart.boostTimer > 0) {
@@ -207,16 +231,7 @@ export function stepKartPhysics(kart, control, track, dt, raceTime, racingActive
       kart.driftTier = 0;
     } else {
       // Charge builds faster when carving into the apex (rewarding intentional cornering)
-      const apexCommit = (steerInput * kart.driftDir) > 0.2 ? 1.28 : 0.86;
-      kart.driftCharge += dt * apexCommit;
-      let newTier = 0;
-      for (const spec of DRIFT_TIERS) {
-        if (kart.driftCharge >= spec.chargeTime) newTier = spec.tier;
-      }
-      if (newTier > kart.driftTier) {
-        kart.driftTier = newTier;
-        kart.events.push({ type: 'drift_tier_up', tier: newTier });
-      }
+      chargeDriftTurbo(kart, steerInput, dt);
     }
   }
 
@@ -239,7 +254,7 @@ export function stepKartPhysics(kart, control, track, dt, raceTime, racingActive
   }
 
   // Slipstream Warp gentle lane-centering assist so comeback warp feels controllable & exhilarating
-  if (kart.warpTimer > 0 && !spinning) {
+  if (kart.warpTimer > 0 && !spinning && !kart.activeShortcutId) {
     const aheadFrame = evaluateTrackFrame(track, kart.trackT + 0.025);
     const targetHeading = Math.atan2(aheadFrame.x - kart.x, aheadFrame.z - kart.z);
     const deltaH = wrapAngle(targetHeading - kart.heading);
@@ -299,6 +314,10 @@ export function stepKartPhysics(kart, control, track, dt, raceTime, racingActive
 
   if (scHit && (scHit.onDeck || kart.activeShortcutId === scHit.shortcut.id)) {
     kart.surface = 'shortcut';
+    if (scHit.u > 0.10 && scHit.u < 0.94 && !spinning) {
+      const delta = wrapAngle(Math.atan2(scHit.tx, scHit.tz) - kart.heading);
+      kart.heading += delta * Math.min(1, dt * (kart.grounded ? 3.8 : 2));
+    }
     targetGroundY = scHit.groundY;
     effectiveT = scHit.mappedT;
     if (kart.activeShortcutId !== scHit.shortcut.id && scHit.u > 0.12 && scHit.u < 0.85) {
@@ -307,15 +326,11 @@ export function stepKartPhysics(kart, control, track, dt, raceTime, racingActive
       kart.events.push({ type: 'shortcut', name: scHit.shortcut.name });
     }
     // Launch off Timber Pier / Viaduct jump ramp!
-    if (scHit.isRamp && kart.grounded && kart.rampCooldown <= 0 && kart.speed > 26) {
-      kart.vy = PHYSICS.rampImpulse;
-      kart.grounded = false;
-      kart.rampCooldown = 1.4;
-      triggerBoost(kart, 1.15, 22.0, 0xfbbf24, 'RAMP BOOST!');
-      kart.events.push({ type: 'ramp_jump', name: scHit.shortcut.name });
+    if (scHit.isRamp && !spinning && kart.grounded && kart.rampCooldown <= 0 && kart.speed > 26) {
+      launchShortcutBoost(kart, scHit.shortcut);
     }
     // Soft deck side rails on elevated pier so karts don't drop into ocean accidentally
-    if (scHit.shortcut.kind === 'pier' && Math.abs(scHit.lateral) > scHit.shortcut.halfWidth - 0.6) {
+    if (scHit.shortcut.kind === 'pier' && scHit.u > 0.09 && scHit.u < 0.93 && Math.abs(scHit.lateral) > scHit.shortcut.halfWidth - 0.6) {
       const clampedLat = clamp(scHit.lateral, -(scHit.shortcut.halfWidth - 0.6), scHit.shortcut.halfWidth - 0.6);
       const corr = clampedLat - scHit.lateral;
       kart.x += scHit.rx * corr;
@@ -340,13 +355,13 @@ export function stepKartPhysics(kart, control, track, dt, raceTime, racingActive
     if (!nearShortcutZone && absLat > maxOuterWall) {
       const sign = nearest.lateral > 0 ? 1 : -1;
       const clampedLat = sign * maxOuterWall;
-      kart.x = nearest.frame.x + nearest.frame.rx * clampedLat;
-      kart.z = nearest.frame.z + nearest.frame.rz * clampedLat;
+      kart.x = nearest.frame.x + nearest.frame.rx * (clampedLat - sign * 0.28);
+      kart.z = nearest.frame.z + nearest.frame.rz * (clampedLat - sign * 0.28);
       kart.speed = Math.max(12.0, kart.speed * (1 - PHYSICS.wallRestitution * 0.45));
       // Gently align heading along track tangent on guardrail brush so walls never feel sticky
       const wallHeading = nearest.frame.heading;
       const diff = wrapAngle(wallHeading - kart.heading);
-      kart.heading = wrapAngle(kart.heading + diff * 0.52);
+      if (!spinning) kart.heading = wrapAngle(kart.heading + diff * 0.52 + sign * 0.09);
       kart.events.push({ type: 'wall_scrape' });
     }
   }
@@ -371,7 +386,7 @@ export function stepKartPhysics(kart, control, track, dt, raceTime, racingActive
   }
 
   // Check boost chevron pads
-  if (kart.padCooldown <= 0 && kart.grounded) {
+  if (!spinning && kart.padCooldown <= 0 && kart.grounded) {
     for (const pad of track.boostPadWorld) {
       const dx = kart.x - pad.x;
       const dz = kart.z - pad.z;
@@ -390,9 +405,9 @@ export function stepKartPhysics(kart, control, track, dt, raceTime, racingActive
   kart.driftSlip += (targetSlip - kart.driftSlip) * Math.min(1, dt * 11);
   kart.steerVisual += (steerInput - kart.steerVisual) * Math.min(1, dt * 12);
   kart.wheelSpin += (kart.speed * dt) / 0.45;
-  const targetPitch = kart.grounded ? -nearest.frame.ty * 0.65 : clamp(kart.vy * 0.022, -0.28, 0.32);
+  const targetPitch = kart.grounded ? -nearest.frame.ty * 0.65 : clamp(-kart.vy * 0.022, -0.28, 0.32);
   kart.pitch += (targetPitch - kart.pitch) * Math.min(1, dt * 10);
-  const targetRoll = (kart.drifting ? kart.driftDir * 0.14 : steerInput * 0.06) + nearest.frame.bank;
+  const targetRoll = (kart.drifting ? kart.driftDir * 0.105 : steerInput * 0.06) + nearest.frame.bank;
   kart.roll += (targetRoll - kart.roll) * Math.min(1, dt * 10);
 
   // Wrong-way detection
@@ -437,8 +452,8 @@ export function stepKartPhysics(kart, control, track, dt, raceTime, racingActive
     kart.totalProgress = TOTAL_LAPS + 10.0 - (kart.finishTime ?? raceTime) * 0.001;
   } else {
     // Handle start grid slot (t ~ 0.96 before crossing start line on lap 1)
-    if (kart.lap === 1 && kart.maxCheckpoint === 0 && effectiveT > 0.75) {
-      kart.totalProgress = effectiveT - 1.0;
+    if (kart.maxCheckpoint === 0 && effectiveT > 0.75) {
+      kart.totalProgress = lapOffset + effectiveT - 1;
     } else {
       kart.totalProgress = lapOffset + effectiveT;
     }

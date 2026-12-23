@@ -16,6 +16,7 @@ export function createInputController(canvas, callbacks = {}) {
   ]);
 
   function onKeyDown(e) {
+    if (e.code === 'Enter' && e.target instanceof HTMLButtonElement) return;
     if (preventKeys.has(e.code)) {
       e.preventDefault();
     }
@@ -47,6 +48,7 @@ export function createInputController(canvas, callbacks = {}) {
 
   function onBlur() {
     keys.clear();
+    itemEdgeQueued = mouse.itemQueued = false;
     mouse.leftDown = false;
     mouse.rightDown = false;
   }

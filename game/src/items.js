@@ -4,25 +4,7 @@ import { ITEM_TYPES, ITEM_WEIGHTS_BY_RANK } from './config.js';
 import { evaluateTrackFrame } from './tracks.js';
 import { triggerBoost, triggerSingleSpinHit } from './physics.js';
 
-const ITEM_KEYS = Object.keys(ITEM_TYPES);
-
-export function createItemSystem(track, rng) {
-  return {
-    rng,
-    boxes: track.itemBoxSpecs.map((spec) => ({
-      ...spec,
-      active: true,
-      respawnTimer: 0,
-      phase: spec.id * 0.75,
-    })),
-    bolts: [],       // Homing Seeker Bolts racing along track with lock-on telegraph
-    mines: [],       // Deployed Flare Mines with visible pulsing hazard rings
-    bursts: [],      // Short-lived visual burst events for renderer
-    nextEntityId: 1,
-  };
-}
-
-export function rollItemForRank(rank, rng) {
+export function rollComebackItemForRank(rank, rng) {
   const table = ITEM_WEIGHTS_BY_RANK[Math.min(6, Math.max(1, rank))] ?? ITEM_WEIGHTS_BY_RANK[3];
   let total = 0;
   for (const [, w] of table) total += w;
@@ -34,10 +16,61 @@ export function rollItemForRank(rank, rng) {
   return table[0][0];
 }
 
+export function stepShockwaveWarnings(system, karts, dt) {
+  for (const wave of system.waves) {
+    const owner = karts.find(k => k.id === wave.ownerId);
+    wave.age += dt;
+    wave.x = owner.x;
+    wave.z = owner.z;
+    wave.y = owner.groundY + 0.45;
+    wave.radius = Math.max(0, wave.age - 0.42) * 34;
+    for (const rival of karts) {
+      if (rival === owner || rival.finished || wave.touched.has(rival.id)) continue;
+      const d = Math.hypot(rival.x - wave.x, rival.z - wave.z);
+      if (d > 22) continue;
+      rival.incomingThreat = { kind: 'SHOCKWAVE', dist: d, x: wave.x, z: wave.z };
+      if (wave.radius > 0 && d <= wave.radius + 1.4) {
+        wave.touched.add(rival.id);
+        if (triggerSingleSpinHit(rival, owner.id, 'SHOCKWAVE')) owner.itemsHitCount++;
+        system.bursts.push({ x:rival.x, y:rival.y+0.6, z:rival.z,
+          colorHex: 0xffba00, age:0, duration:0.55 });
+      }
+    }
+  }
+  system.waves = system.waves.filter(w => w.radius < 22);
+}
+
+const ITEM_KEYS = Object.keys(ITEM_TYPES);
+
+export function createItemSystem(track, rng) {
+  return {
+    rng,
+    boxes: track.itemBoxSpecs.map((spec) => ({
+      ...spec,
+      active: true,
+      respawnTimer: 0,
+      phase: spec.id * 0.75,
+    })),
+    waves: [],
+    bolts: [],       // Homing Seeker Bolts racing along track with lock-on telegraph
+    mines: [],       // Deployed Flare Mines with visible pulsing hazard rings
+    bursts: [],      // Short-lived visual burst events for renderer
+    nextEntityId: 1,
+  };
+}
+
 export function activateHeldItem(itemSystem, kart, karts, track) {
   if (!kart.heldItem || kart.rouletteTimer > 0 || kart.spinTimer > 0) return false;
   const itemId = kart.heldItem;
   kart.heldItem = null;
+
+  if (itemId === 'SHOCKWAVE') {
+    itemSystem.waves.push({ ownerId:kart.id, age:0, radius:0, touched:new Set(),
+      x:kart.x, y:kart.groundY+0.45, z:kart.z });
+    triggerBoost(kart, 1.9, 26, ITEM_TYPES.SHOCKWAVE.hex, 'SHOCKWAVE!');
+    kart.events.push({ type:'item_use', itemId });
+    return true;
+  }
 
   if (itemId === 'TURBO_CELL') {
     triggerBoost(kart, 1.85, 29.0, ITEM_TYPES.TURBO_CELL.hex, 'TURBO CELL!');
@@ -83,7 +116,7 @@ export function activateHeldItem(itemSystem, kart, karts, track) {
     // Pick target: racer immediately ahead in race standings (or leader if player is 2nd, or 2nd if 1st)
     const sorted = [...karts].sort((a, b) => a.rank - b.rank);
     const myPos = sorted.findIndex((k) => k.id === kart.id);
-    const target = myPos > 0 ? sorted[myPos - 1] : sorted[sorted.length - 1];
+    const target = myPos > 0 ? sorted[myPos - 1] : sorted[1];
     const startX = kart.x + Math.sin(kart.heading) * 3.8;
     const startZ = kart.z + Math.cos(kart.heading) * 3.8;
 
@@ -99,6 +132,7 @@ export function activateHeldItem(itemSystem, kart, karts, track) {
       lateral: kart.lateral,
       speed: 98.0,
       life: 6.5,
+      fuse: 0.30,
       locked: false,
       distToTarget: 999,
     });
@@ -123,6 +157,8 @@ export function stepItemSystem(itemSystem, karts, track, dt) {
     k.incomingThreat = null;
   }
 
+  stepShockwaveWarnings(itemSystem, karts, dt);
+
   // Respawn & check pickup on floating Item Prisms
   for (const box of itemSystem.boxes) {
     box.phase += dt * 2.4;
@@ -134,6 +170,7 @@ export function stepItemSystem(itemSystem, karts, track, dt) {
       continue;
     }
     for (const k of karts) {
+      if (k.finished || k.heldItem || k.rouletteTimer > 0) continue;
       const dx = k.x - box.x;
       const dz = k.z - box.z;
       const dy = Math.abs(k.y + 0.9 - box.y);
@@ -150,7 +187,7 @@ export function stepItemSystem(itemSystem, karts, track, dt) {
         });
         if (!k.heldItem && k.rouletteTimer <= 0) {
           k.rouletteTimer = 0.78;
-          k.heldItem = rollItemForRank(k.rank, itemSystem.rng);
+          k.heldItem = rollComebackItemForRank(k.rank, itemSystem.rng);
           k.roulettePreview = ITEM_KEYS[Math.floor(itemSystem.rng() * ITEM_KEYS.length)];
           k.events.push({ type: 'item_pickup' });
         }
@@ -186,7 +223,7 @@ export function stepItemSystem(itemSystem, karts, track, dt) {
     for (const k of karts) {
       if (mine.armDelay > 0 && k.id === mine.ownerId) continue;
       const d = Math.hypot(k.x - mine.x, k.z - mine.z);
-      if (d < 22 && !k.incomingThreat) {
+      if (d < 36 && !k.incomingThreat) {
         // Warn kart ahead if mine is directly in front of them
         const fx = Math.sin(k.heading);
         const fz = Math.cos(k.heading);
@@ -195,7 +232,7 @@ export function stepItemSystem(itemSystem, karts, track, dt) {
           k.incomingThreat = { kind: 'MINE', dist: d, x: mine.x, z: mine.z };
         }
       }
-      if (d <= mine.radius && Math.abs(k.y - mine.y) < 2.2) {
+      if (mine.armDelay <= 0 && d <= mine.radius && Math.abs(k.y - mine.y) < 2.2) {
         const hit = triggerSingleSpinHit(k, mine.ownerId, 'FLARE_MINE');
         if (hit) {
           const owner = karts.find((r) => r.id === mine.ownerId);
@@ -222,6 +259,7 @@ export function stepItemSystem(itemSystem, karts, track, dt) {
   for (let i = itemSystem.bolts.length - 1; i >= 0; i--) {
     const bolt = itemSystem.bolts[i];
     bolt.life -= dt;
+    bolt.fuse = Math.max(0, bolt.fuse - dt);
     if (bolt.life <= 0) {
       itemSystem.bolts.splice(i, 1);
       continue;
@@ -239,12 +277,20 @@ export function stepItemSystem(itemSystem, karts, track, dt) {
         x: bolt.x,
         z: bolt.z,
       };
+      // Give even a point-blank target time to counter with a mine or shield.
+      if (bolt.fuse > 0 && distToTarget < 26) {
+        bolt.x += Math.sin(bolt.heading) * Math.min(target.speed, 58) * dt;
+        bolt.z += Math.cos(bolt.heading) * Math.min(target.speed, 58) * dt;
+        continue;
+      }
       // Smooth homing steering directly onto target kart
       const desiredHeading = Math.atan2(target.x - bolt.x, target.z - bolt.z);
       let diff = desiredHeading - bolt.heading;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      bolt.heading += Math.max(-7.5 * dt, Math.min(7.5 * dt, diff));
+      // Tighten the turning radius near a slower rival so the bolt cannot orbit them.
+      const turn = dt * Math.max(7.5, 2 * bolt.speed / Math.max(1, distToTarget));
+      bolt.heading += Math.max(-turn, Math.min(turn, diff));
       bolt.x += Math.sin(bolt.heading) * bolt.speed * dt;
       bolt.z += Math.cos(bolt.heading) * bolt.speed * dt;
       bolt.y += (target.y + 1.15 - bolt.y) * Math.min(1, dt * 8);
@@ -286,7 +332,7 @@ export function stepItemSystem(itemSystem, karts, track, dt) {
 
     // Hit check against karts
     for (const k of karts) {
-      if (k.id === bolt.ownerId && bolt.life > 6.0) continue;
+      if (k.id === bolt.ownerId || bolt.fuse > 0) continue;
       if (Math.hypot(k.x - bolt.x, k.z - bolt.z) <= 2.35 && Math.abs(k.y + 1.0 - bolt.y) <= 2.8) {
         const hit = triggerSingleSpinHit(k, bolt.ownerId, 'SEEKER_BOLT');
         if (hit) {

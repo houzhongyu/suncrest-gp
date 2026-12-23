@@ -2,8 +2,8 @@
 
 :root {
   --ink: #0f172a;
-  --panel-bg: rgba(12, 20, 38, 0.78);
-  --panel-border: rgba(255, 255, 255, 0.24);
+  --panel-bg: rgba(5, 18, 51, 0.93);
+  --panel-border: rgba(255, 255, 255, 0.7);
   --gold: #facc15;
   --amber: #f59e0b;
   --coral: #ef4444;
@@ -76,7 +76,7 @@ html, body {
 }
 
 .lap-value {
-  font-size: 28px;
+  font-size: 32px;
   font-weight: 900;
   letter-spacing: 0.04em;
   line-height: 1.05;
@@ -123,8 +123,8 @@ html, body {
 }
 
 .item-icon {
-  width: 50px;
-  height: 50px;
+  width: 65px;
+  height: 65px;
   border-radius: 12px;
   background: rgba(30, 41, 59, 0.85);
   display: flex;
@@ -134,13 +134,13 @@ html, body {
 }
 
 .empty-q {
-  font-size: 28px;
+  font-size: 32px;
   font-weight: 900;
   color: #64748b;
 }
 
 .item-name {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 900;
   letter-spacing: 0.05em;
 }
@@ -189,7 +189,7 @@ html, body {
 }
 
 .rank-num {
-  font-size: 46px;
+  font-size: 54px;
   font-weight: 900;
   line-height: 0.95;
   color: #ffffff;
@@ -235,7 +235,7 @@ html, body {
 
 .threat-banner {
   position: absolute;
-  top: 94px;
+  top: 108px;
   left: 50%;
   transform: translateX(-50%);
   padding: 7px 18px;
@@ -251,10 +251,12 @@ html, body {
 
 .center-callout {
   position: absolute;
-  top: 20%;
+  top: 19%;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 38px;
+  font-size: clamp(22px,2.7vw,40px);
+  paint-order: stroke fill;
+  -webkit-text-stroke: 7px #0c1941;
   font-weight: 900;
   font-style: italic;
   letter-spacing: 0.06em;
@@ -264,8 +266,8 @@ html, body {
 }
 
 .center-callout.is-countdown {
-  top: 41%;
-  font-size: 98px;
+  top: 38%;
+  font-size: 65px;
   font-style: normal;
   -webkit-text-stroke: 3px rgba(15, 23, 42, 0.9);
   text-shadow: 0 8px 28px rgba(0, 0, 0, 0.78);
@@ -328,7 +330,7 @@ html, body {
 }
 
 .speed-num {
-  font-size: 46px;
+  font-size: 54px;
   font-weight: 900;
   line-height: 0.95;
   font-variant-numeric: tabular-nums;
@@ -348,7 +350,7 @@ html, body {
   width: 100%;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.9);
-  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
   overflow: hidden;
 }
 
@@ -384,7 +386,7 @@ html, body {
 .finish-screen {
   justify-content: flex-end;
   padding-right: 48px;
-  background: linear-gradient(90deg, rgba(10, 18, 36, 0.06) 0%, rgba(10, 18, 36, 0.52) 62%);
+  background: none;
 }
 
 .title-card,
@@ -469,7 +471,7 @@ html, body {
 
 .primary-btn,
 .secondary-btn {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 900;
   letter-spacing: 0.08em;
   padding: 13px 26px;
@@ -543,11 +545,12 @@ html, body {
 
 /* Finish Results Card */
 .finish-card {
-  width: min(500px, 92vw);
+  width: min(524px, 92vw);
+  background:#071737f5;
 }
 
 .finish-banner {
-  font-size: 29px;
+  font-size: clamp(34px,4.8vw,65px);
   font-weight: 900;
   font-style: italic;
   color: #fde047;
@@ -589,7 +592,7 @@ html, body {
 .stat-pill strong {
   display: block;
   margin-top: 3px;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 900;
   color: #ffffff;
   font-variant-numeric: tabular-nums;
@@ -642,4 +645,19 @@ html, body {
   margin-right: 8px;
   border: 1.5px solid #ffffff;
   vertical-align: middle;
+}
+
+
+.rank-label { font-size: 17px; color:#fff; font-weight:900; margin-right:10px; }
+.item-icon svg { width:57px; height:57px; }
+.item-name { font-size:19px; font-style:italic; }
+.item-hint { font-size:12px; }
+.panel, .item-slot, .rank-badge { border-radius: 9px 21px 9px 21px; }
+.lap-value, .rank-badge, .speed-row { font-style:italic; }
+#hud.is-finished { display:none; }
+.finish-card .modal-actions button { padding:14px 16px; flex:1; letter-spacing:0.03em; }
+@media(max-width:1050px), (max-height:650px) {
+  .hud-top-left, .hud-top-right, .hud-top-center, .hud-bottom-left, .hud-bottom-right { zoom:0.8; }
+  .finish-card { zoom:0.8; }
+  .title-card { zoom:0.85; }
 }

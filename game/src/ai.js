@@ -3,6 +3,10 @@
 import { evaluateTrackFrame } from './tracks.js';
 import { activateHeldItem } from './items.js';
 
+export function aimRacingLine(kart, track, meters) {
+  return evaluateTrackFrame(track, kart.trackT + meters / track.totalLength);
+}
+
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -23,6 +27,7 @@ export function createAiDrivers(karts) {
       itemHoldDelay: 1.2 + k.slotIndex * 0.35,
       activeShortcut: null,
       shortcutStepIdx: 0,
+      lastDecision: null,
     });
   }
   return drivers;
@@ -39,7 +44,9 @@ export function computeAiControl(kart, driver, track, itemSystem, karts, playerK
   if (!driver.activeShortcut) {
     for (const sc of track.shortcuts) {
       const deltaT = sc.entryT - kart.trackT;
-      if (deltaT > 0.002 && deltaT < 0.032) {
+      const decision = sc.id + kart.lap;
+      if (deltaT > 0.002 && deltaT < 0.036 && driver.lastDecision !== decision) {
+        driver.lastDecision = decision;
         const wantsShortcut = (kart.boostTimer > 0.2 || kart.heldItem === 'TURBO_CELL' || rng() < 0.26 * kart.racer.aggression);
         if (wantsShortcut) {
           driver.activeShortcut = sc;
@@ -57,11 +64,17 @@ export function computeAiControl(kart, driver, track, itemSystem, karts, playerK
   let targetZ;
   let upcomingCurvature = 0;
 
+  // A missed fork must not keep steering the kart into the outside wall.
+  if (driver.activeShortcut && !kart.activeShortcutId &&
+      (kart.trackT > driver.activeShortcut.entryT + 0.026 ||
+       kart.events.some(e => e.type === 'wall_scrape'))) {
+    driver.activeShortcut = null;
+  }
   if (driver.activeShortcut) {
     const samples = driver.activeShortcut.samples;
     while (driver.shortcutStepIdx < samples.length - 1) {
       const s = samples[driver.shortcutStepIdx];
-      if (Math.hypot(s.x - kart.x, s.z - kart.z) < 16.0) {
+      if (Math.hypot(s.x - kart.x, s.z - kart.z) < 14 || (kart.x-s.x)*s.tx + (kart.z-s.z)*s.tz > 0) {
         driver.shortcutStepIdx += 1;
       } else {
         break;
@@ -70,15 +83,13 @@ export function computeAiControl(kart, driver, track, itemSystem, karts, playerK
     const aimIdx = Math.min(samples.length - 1, driver.shortcutStepIdx + 4);
     targetX = samples[aimIdx].x;
     targetZ = samples[aimIdx].z;
-    if (driver.shortcutStepIdx >= samples.length - 2) {
+    if (driver.shortcutStepIdx >= samples.length - 4 || kart.trackT > driver.activeShortcut.exitT + 0.01) {
       driver.activeShortcut = null;
     }
   } else {
     // Look ahead along the main track spline, biasing toward the inside apex of upcoming bends
-    const lookT = (kart.trackT + 0.024) % 1;
-    const farT = (kart.trackT + 0.048) % 1;
-    const lookFrame = evaluateTrackFrame(track, lookT);
-    const farFrame = evaluateTrackFrame(track, farT);
+    const lookFrame = aimRacingLine(kart, track, 14 + kart.speed * 0.18);
+    const farFrame = aimRacingLine(kart, track, 38);
     upcomingCurvature = farFrame.curvature;
 
     // Apex bias: hug inside of sharp corners for faster racing lines
@@ -105,7 +116,7 @@ export function computeAiControl(kart, driver, track, itemSystem, karts, playerK
   const angleError = wrapAngle(desiredHeading - kart.heading);
 
   // Remember steering convention: negative steer turns left (+heading), positive steer turns right (-heading)
-  const steer = clamp(-angleError * 1.9, -1, 1);
+  const steer = clamp(-angleError * 3.2, -1, 1);
 
   // Engage real corner drifts on sustained bends!
   const shouldDrift = !driver.activeShortcut &&
@@ -124,7 +135,8 @@ export function computeAiControl(kart, driver, track, itemSystem, karts, playerK
       pace *= 1.05; // Gentle catch-up for pack racing
     }
   }
-  const throttle = clamp(pace, 0.72, 1.0);
+  const limit = 64 * pace - Math.max(0, Math.abs(upcomingCurvature) - 0.24) * 27;
+  const throttle = kart.speed > limit && !kart.boostTimer ? 0 : clamp(pace, 0.72, 1);
 
   // Tactical item usage
   if (kart.heldItem && kart.rouletteTimer <= 0) {

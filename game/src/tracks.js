@@ -1,5 +1,12 @@
 // Procedural 3D closed-loop tracks, elevation/banking frames, boost pads, item prism rows, and shortcuts.
 
+export function mapShortcutProgress(track, shortcut) {
+  const ends = [shortcut.samples[0], shortcut.samples.at(-1)];
+  const [from, to] = ends.map(s => findNearestTrackPoint(track, s.x, s.z).t);
+  shortcut.entryT = from;
+  shortcut.exitT = to;
+}
+
 function catmullRom(p0, p1, p2, p3, u) {
   const u2 = u * u;
   const u3 = u2 * u;
@@ -27,12 +34,12 @@ export const TRACK_DEFINITIONS = [
     subtitle: 'Mediterranean Solar Coast · 2 Shortcuts',
     theme: 'coastal',
     roadHalfWidth: 10.2,
-    curbWidth: 1.7,
+    curbWidth: 2.15,
     shoulderWidth: 8.6,
     waterLevel: -0.6,
     skyTop: 0x1d78d8,
-    skyMid: 0x6dc7f6,
-    skyHorizon: 0xffe4be,
+    skyMid: 0x28bcff,
+    skyHorizon: 0xfff5cb,
     fogColor: 0xdbeeff,
     sunColor: 0xfff5dc,
     sunDir: [0.55, 0.72, -0.42],
@@ -68,7 +75,7 @@ export const TRACK_DEFINITIONS = [
     itemRows: [
       { t: 0.105, offsets: [-5.6, -1.9, 1.9, 5.6] },
       { t: 0.255, offsets: [-5.4, -1.8, 1.8, 5.4] },
-      { t: 0.430, offsets: [-5.2, 0.0, 5.2] },
+      { t: 0.446, offsets: [-6.3, -2.1, 2.1, 6.3] },
       { t: 0.605, offsets: [-5.4, -1.8, 1.8, 5.4] },
       { t: 0.780, offsets: [-5.2, 0.0, 5.2] },
       { t: 0.935, offsets: [-5.0, 0.0, 5.0] },
@@ -117,7 +124,7 @@ export const TRACK_DEFINITIONS = [
     subtitle: 'Solar Mesa Gorge · 2 Shortcuts',
     theme: 'canyon',
     roadHalfWidth: 10.0,
-    curbWidth: 1.7,
+    curbWidth: 2.15,
     shoulderWidth: 8.5,
     waterLevel: -4.0,
     skyTop: 0x2659a8,
@@ -371,12 +378,14 @@ export function buildTrack(trackId = 'solstice-bay') {
     itemBoxSpecs: [],
   };
 
+  for (const sc of shortcuts) mapShortcutProgress(track, sc);
+
   // Precompute boost pad world positions on main track and shortcuts
   for (const bp of def.boostPads) {
     const frame = evaluateTrackFrame(track, bp.t);
     track.boostPadWorld.push({
       x: frame.x + frame.rx * bp.offset,
-      y: frame.y + 0.08,
+      y: frame.y + 0.08 - Math.sin(frame.bank) * bp.offset,
       z: frame.z + frame.rz * bp.offset,
       tx: frame.tx,
       ty: frame.ty,
@@ -405,8 +414,8 @@ export function buildTrack(trackId = 'solstice-bay') {
         rx: f.rx,
         rz: f.rz,
         heading: Math.atan2(f.tx, f.tz),
-        width: 4.8,
-        length: 10.5,
+        width: sc.halfWidth * 1.8,
+        length: 13.5,
         t: sc.entryT,
         offset: 0,
         isShortcut: true,
@@ -425,7 +434,7 @@ export function buildTrack(trackId = 'solstice-bay') {
         t: row.t,
         offset: off,
         x: frame.x + frame.rx * off,
-        y: frame.y + 1.55,
+        y: frame.y + 1.85 - Math.sin(frame.bank) * off,
         z: frame.z + frame.rz * off,
       });
     }
@@ -529,7 +538,7 @@ export function findNearestTrackPoint(track, x, z, hintT = null) {
     frame,
     lateral,
     dist,
-    groundY: frame.y,
+    groundY: frame.y - Math.sin(frame.bank) * lateral,
   };
 }
 
@@ -552,15 +561,18 @@ export function evaluateShortcutSurface(track, x, z) {
     if (d <= sc.halfWidth + 2.2) {
       const s = arr[bestIdx];
       const lateral = (x - s.x) * s.rx + (z - s.z) * s.rz;
+      const along = (x - s.x) * s.tx + (z - s.z) * s.tz;
+      if ((s.u === 0 && along < -0.5) || (s.u === 1 && along > 0.5)) continue;
       const onDeck = Math.abs(lateral) <= sc.halfWidth;
-      const isRamp = sc.hasRampAt != null && Math.abs(s.u - sc.hasRampAt) < 0.095;
-      const mappedT = sc.entryT + s.u * (sc.exitT - sc.entryT);
+      const isRamp = sc.hasRampAt != null && Math.abs(s.u - sc.hasRampAt) < 0.018;
+      const portion = clamp((s.s + along) / sc.length, 0, 1);
+      const mappedT = sc.entryT + portion * (sc.exitT - sc.entryT);
       if (!best || d < best.dist) {
         best = {
           shortcut: sc,
           u: s.u,
           mappedT,
-          groundY: s.y,
+          groundY: s.y + s.ty * along,
           lateral,
           dist: d,
           onDeck,
@@ -581,10 +593,10 @@ export function getGridSlotTransform(track, slotIndex) {
   // Staggered 2x3 starting grid immediately behind the checkered finish line (t slightly < 1)
   const row = Math.floor(slotIndex / 2);
   const col = slotIndex % 2;
-  const distBack = 9.5 + row * 9.0 + col * 3.6;
+  const distBack = 6.7 + row * 7.6 + col * 0.85;
   const t = wrap01(1.0 - distBack / track.totalLength);
   const frame = evaluateTrackFrame(track, t);
-  const lateral = col === 0 ? -3.8 : 3.8;
+  const lateral = col === 0 ? -4.2 : 4.2;
   return {
     t,
     x: frame.x + frame.rx * lateral,

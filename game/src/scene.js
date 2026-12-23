@@ -14,7 +14,10 @@ import {
 } from './textures.js';
 import { evaluateTrackFrame, getGridSlotTransform } from './tracks.js';
 
-function buildRibbonGeometry(samples, leftOffset, rightOffset, yOffset, uScale, vTileLength, closed = true) {
+import { batchPaint } from './paint.js';
+import { buildBeaconIsland, markShortcutRamp } from './coast.js';
+
+function buildBankedTrackRibbon(samples, leftOffset, rightOffset, yOffset, uScale, vTileLength, closed = true) {
   const count = closed ? samples.length : samples.length - 1;
   const positions = [];
   const normals = [];
@@ -111,14 +114,13 @@ function createPalmTree(scale = 1) {
   }
 
   const crown = new THREE.Group();
-  crown.position.set(leanX, y + 0.2, 0);
-  for (let f = 0; f < 7; f++) {
-    const angle = (f / 7) * Math.PI * 2;
+  crown.position.set(leanX-0.6, y + 0.2, 0);
+  for (let f = 0; f < 10; f++) {
+    const angle = (f / 10) * Math.PI * 2;
     const frond = new THREE.Mesh(new THREE.ConeGeometry(1.15, 5.4, 4), leafMat);
-    frond.scale.set(0.65, 1.0, 0.22);
+    frond.scale.set(1.04, 1.18, 0.38);
     frond.position.set(Math.cos(angle) * 2.1, -0.3, Math.sin(angle) * 2.1);
-    frond.rotation.z = -Math.PI * 0.38;
-    frond.rotation.y = -angle;
+    frond.rotation.set(0,-angle,-Math.PI*(f%2?0.59:0.45),'YXZ');
     frond.castShadow = true;
     crown.add(frond);
   }
@@ -172,12 +174,15 @@ function createGrandstand(length = 42) {
 
     // Colorful spectator dots along each tier
     const colors = [0xef4444, 0x3b82f6, 0xfacc15, 0x10b981, 0xf97316, 0xffffff];
-    for (let x = -length * 0.45; x <= length * 0.45; x += 2.3) {
+    for (let x = -length * 0.45; x <= length * 0.45; x += 1.55) {
       const fanMat = new THREE.MeshStandardMaterial({
         color: colors[Math.abs(Math.floor(x * 7 + tier * 3)) % colors.length],
         roughness: 0.65,
       });
-      const fan = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.05, 0.75), fanMat);
+      const fan = new THREE.Mesh(new THREE.CylinderGeometry(0.51, 0.39, 1.12, 7), fanMat);
+      const head=new THREE.Mesh(new THREE.SphereGeometry(0.37,9,6),new THREE.MeshStandardMaterial({color:tier%2 ? 0xffbb85:0xdd8954}));
+      head.position.set(x,2.74+tier*1.3,tier*2.1);
+      group.add(head);
       fan.position.set(x, 1.9 + tier * 1.3, tier * 2.1);
       group.add(fan);
     }
@@ -257,7 +262,7 @@ function isClearOfTrack(track, x, z, minRoadDist = 26) {
 
 export function buildTrackScene(track) {
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(track.fogColor, 0.00145);
+  scene.fog = new THREE.FogExp2(track.fogColor, 0.00248);
 
   // Sky dome & glowing solar disc
   scene.add(buildSkyDome(track));
@@ -271,22 +276,23 @@ export function buildTrackScene(track) {
   scene.add(sunDisc);
 
   // Crisp sunlit lighting rig
-  const hemiLight = new THREE.HemisphereLight(0xbbe6ff, 0xc8a97e, 0.92);
+  const hemiLight = new THREE.HemisphereLight(0xfffbff, 0xdacbf2, 2.02);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(track.sunColor, 1.55);
+  const sunLight = new THREE.DirectionalLight(track.sunColor, 2.17);
   sunLight.position.copy(sunVec).multiplyScalar(190);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.width = 2048;
   sunLight.shadow.mapSize.height = 2048;
   sunLight.shadow.camera.near = 20;
   sunLight.shadow.camera.far = 420;
-  const shadowSpan = 135;
+  const shadowSpan = 69;
   sunLight.shadow.camera.left = -shadowSpan;
   sunLight.shadow.camera.right = shadowSpan;
   sunLight.shadow.camera.top = shadowSpan;
   sunLight.shadow.camera.bottom = -shadowSpan;
-  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.bias = -0.00018;
+  sunLight.shadow.normalBias = 0.04;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -294,7 +300,7 @@ export function buildTrackScene(track) {
   const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88, fog: false });
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
-    const r = 340 + (i % 3) * 75;
+    const r = 320 + (i % 3) * 75;
     const cloud = new THREE.Group();
     for (let b = 0; b < 3; b++) {
       const puff = new THREE.Mesh(new THREE.SphereGeometry(16 + (b === 1 ? 8 : 0), 10, 8), cloudMat);
@@ -302,7 +308,7 @@ export function buildTrackScene(track) {
       puff.position.set((b - 1) * 16, b === 1 ? 5 : 0, (b % 2) * 5);
       cloud.add(puff);
     }
-    cloud.position.set(Math.cos(a) * r, 125 + (i % 4) * 18, Math.sin(a) * r);
+    cloud.position.set(Math.cos(a) * r, 87 + (i % 4) * 17, Math.sin(a) * r);
     scene.add(cloud);
   }
 
@@ -335,7 +341,7 @@ export function buildTrackScene(track) {
   const sw = track.shoulderWidth;
 
   const roadMesh = new THREE.Mesh(
-    buildRibbonGeometry(track.samples, -hw, hw, 0.0, 1, 18, true),
+    buildBankedTrackRibbon(track.samples, -hw, hw, 0.0, 1, 18, true),
     new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.78, metalness: 0.06, side: THREE.DoubleSide })
   );
   roadMesh.receiveShadow = true;
@@ -347,32 +353,45 @@ export function buildTrackScene(track) {
     roughness: 0.9,
     side: THREE.DoubleSide,
   });
-  const skirtLeftGeo = buildRibbonGeometry(track.samples, -(hw + cw + sw + 9), -(hw + cw + sw), -4.5, 1, 24, true);
-  const skirtRightGeo = buildRibbonGeometry(track.samples, hw + cw + sw, hw + cw + sw + 9, -4.5, 1, 24, true);
+  const skirtLeftGeo = buildBankedTrackRibbon(track.samples, -(hw + cw + sw + 9), -(hw + cw + sw), -4.5, 1, 24, true);
+  const skirtRightGeo = buildBankedTrackRibbon(track.samples, hw + cw + sw, hw + cw + sw + 9, -4.5, 1, 24, true);
   scene.add(new THREE.Mesh(skirtLeftGeo, roadSkirtMat));
   scene.add(new THREE.Mesh(skirtRightGeo, roadSkirtMat));
 
   // Crisp raised alternating red-and-cream apex curbs along BOTH road edges!
-  const curbMat = new THREE.MeshStandardMaterial({ map: curbTex, roughness: 0.62, side: THREE.DoubleSide });
-  const leftCurb = new THREE.Mesh(buildRibbonGeometry(track.samples, -(hw + cw), -hw, 0.06, 1, 8.5, true), curbMat);
-  const rightCurb = new THREE.Mesh(buildRibbonGeometry(track.samples, hw, hw + cw, 0.06, 1, 8.5, true), curbMat);
+  const curbMat = new THREE.MeshStandardMaterial({ map:curbTex, emissive:0xffffff,emissiveMap:curbTex,emissiveIntensity:0.22,side:THREE.DoubleSide });
+  const leftCurb = new THREE.Mesh(buildBankedTrackRibbon(track.samples, -(hw + cw), -hw, 0.06, 1, 12.6, true), curbMat);
+  const rightCurb = new THREE.Mesh(buildBankedTrackRibbon(track.samples, hw, hw + cw, 0.06, 1, 12.6, true), curbMat);
   leftCurb.receiveShadow = true;
   rightCurb.receiveShadow = true;
   scene.add(leftCurb, rightCurb);
 
   // Off-road sandy/grassy shoulders
   const shoulderMat = new THREE.MeshStandardMaterial({ map: shoulderTex, roughness: 0.92, side: THREE.DoubleSide });
-  const leftShoulder = new THREE.Mesh(buildRibbonGeometry(track.samples, -(hw + cw + sw), -(hw + cw), -0.04, 1, 16, true), shoulderMat);
-  const rightShoulder = new THREE.Mesh(buildRibbonGeometry(track.samples, hw + cw, hw + cw + sw, -0.04, 1, 16, true), shoulderMat);
+  const leftShoulder = new THREE.Mesh(buildBankedTrackRibbon(track.samples, -(hw + cw + sw), -(hw + cw), -0.04, 1, 16, true), shoulderMat);
+  const rightShoulder = new THREE.Mesh(buildBankedTrackRibbon(track.samples, hw + cw, hw + cw + sw, -0.04, 1, 16, true), shoulderMat);
   leftShoulder.receiveShadow = true;
   rightShoulder.receiveShadow = true;
   scene.add(leftShoulder, rightShoulder);
 
   // Sleek outer motorsport guardrail ribbon along both shoulder edges
   const railMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.38, metalness: 0.35, side: THREE.DoubleSide });
-  const leftRail = new THREE.Mesh(buildRibbonGeometry(track.samples, -(hw + cw + sw - 0.1), -(hw + cw + sw - 0.7), 0.92, 1, 14, true), railMat);
-  const rightRail = new THREE.Mesh(buildRibbonGeometry(track.samples, hw + cw + sw - 0.7, hw + cw + sw - 0.1, 0.92, 1, 14, true), railMat);
-  scene.add(leftRail, rightRail);
+  const leftRail = new THREE.Mesh(buildBankedTrackRibbon(track.samples, -(hw + cw + sw - 0.1), -(hw + cw + sw - 0.7), 0.92, 1, 14, true), railMat);
+  const rightRail = new THREE.Mesh(buildBankedTrackRibbon(track.samples, hw + cw + sw - 0.7, hw + cw + sw - 0.1, 0.92, 1, 14, true), railMat);
+  // Leave the actual route openings clear, including the solid crash barrier.
+  for (const side of [-1,1]){
+    const rail=side<0?leftRail:rightRail;
+    const edge=side*(hw+cw+sw-0.35);
+    const verts=rail.geometry.attributes.position;
+    for(let i=0;i<=track.samples.length;i++){
+      const s=track.samples[i%track.samples.length];
+      const gap=side>0 && track.shortcuts.some(sc=>Math.min(Math.abs(s.t-sc.entryT),Math.abs(s.t-sc.exitT))<0.036);
+      const y=s.y-Math.sin(s.bank)*edge+(gap?-1.4:0);
+      for(let j=0;j<2;j++) verts.setXYZ(i*2+j,s.x+s.rx*edge,y+1.08*j,s.z+s.rz*edge);
+    }
+    rail.geometry.computeVertexNormals();
+    scene.add(rail);
+  }
 
   // Outer guardrail posts & crisp corner chevron warning boards
   const postGeo = new THREE.CylinderGeometry(0.18, 0.22, 1.35, 6);
@@ -393,17 +412,18 @@ export function buildTrackScene(track) {
       const px = s.x + s.rx * side * edgeDist;
       const pz = s.z + s.rz * side * edgeDist;
       const post = new THREE.Mesh(postGeo, (i / 4) % 2 === 0 ? postWhiteMat : postCoralMat);
-      post.position.set(px, s.y + 0.65, pz);
+      post.position.set(px, s.y + 0.65 - Math.sin(s.bank)*side*edgeDist, pz);
       scene.add(post);
     }
 
     // Place crisp yellow-black directional chevron sign on outer side of sharp corners
-    if (Math.abs(s.curvature) > 0.18 && i % 12 === 0) {
+    if (Math.abs(s.curvature) > 0.18 && i % 8 === 0) {
       const outerSide = s.curvature > 0 ? 1 : -1;
       const dist = hw + cw + 4.8;
-      const sign = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.1, 0.35), chevronMat);
-      sign.position.set(s.x + s.rx * outerSide * dist, s.y + 1.85, s.z + s.rz * outerSide * dist);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(6.2, 2.7, 0.35), chevronMat);
+      sign.position.set(s.x + s.rx * outerSide * dist, s.y + 2.1-Math.sin(s.bank)*outerSide*dist, s.z + s.rz * outerSide * dist);
       sign.rotation.y = Math.atan2(s.tx, s.tz) + (outerSide > 0 ? -0.35 : 0.35);
+      if (outerSide>0) sign.rotation.z=Math.PI;
       sign.castShadow = true;
       scene.add(sign);
     }
@@ -412,8 +432,8 @@ export function buildTrackScene(track) {
   // Checkered Start/Finish Line & 6 Painted Starting Grid Boxes
   const startFrame = evaluateTrackFrame(track, 0);
   const startLine = new THREE.Mesh(
-    new THREE.PlaneGeometry(hw * 2, 4.2),
-    new THREE.MeshStandardMaterial({ map: createCheckerTexture(), roughness: 0.6 })
+    new THREE.PlaneGeometry(hw * 2, 6.8),
+    new THREE.MeshBasicMaterial({map:createCheckerTexture()})
   );
   startLine.rotation.x = -Math.PI / 2;
   startLine.rotation.z = -startFrame.heading;
@@ -466,8 +486,8 @@ export function buildTrackScene(track) {
     new THREE.BoxGeometry(spanHalf * 2 + 2.4, 3.8, 1.4),
     [
       accentTowerMat, accentTowerMat, accentTowerMat, accentTowerMat,
-      new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.35 }),
-      new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.35 }),
+      new THREE.MeshBasicMaterial({ map: bannerTex }),
+      new THREE.MeshBasicMaterial({ map: bannerTex }),
     ]
   );
   banner.position.set(0, 11.4, 0);
@@ -511,8 +531,7 @@ export function buildTrackScene(track) {
   });
   for (const pad of track.boostPadWorld) {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(pad.width, pad.length), boostMat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.rotation.z = -pad.heading;
+    mesh.rotation.set(-Math.PI/2-Math.asin(pad.ty),pad.heading+Math.PI,0,'YXZ');
     mesh.position.set(pad.x, pad.y + 0.08, pad.z);
     scene.add(mesh);
   }
@@ -533,8 +552,9 @@ export function buildTrackScene(track) {
   });
 
   for (const sc of track.shortcuts) {
+    markShortcutRamp(scene,sc,buildBankedTrackRibbon,boostMat);
     const scMesh = new THREE.Mesh(
-      buildRibbonGeometry(sc.samples, -sc.halfWidth, sc.halfWidth, 0.04, 1, 11, false),
+      buildBankedTrackRibbon(sc.samples, -sc.halfWidth, sc.halfWidth, 0.04, 1, 11, false),
       pierMat
     );
     scMesh.receiveShadow = true;
@@ -551,19 +571,6 @@ export function buildTrackScene(track) {
           piling.position.set(s.x + s.rx * side * (sc.halfWidth - 0.5), s.y - h * 0.5, s.z + s.rz * side * (sc.halfWidth - 0.5));
           scene.add(piling);
         }
-      }
-      // Bright launch ramp wedge crest marking the jump apex!
-      if (sc.hasRampAt != null) {
-        const rIdx = Math.floor(sc.hasRampAt * (sc.samples.length - 1));
-        const rs = sc.samples[rIdx];
-        const rampGlow = new THREE.Mesh(
-          new THREE.BoxGeometry(sc.halfWidth * 2, 0.35, 3.8),
-          goldBeaconMat
-        );
-        rampGlow.position.set(rs.x, rs.y + 0.14, rs.z);
-        rampGlow.rotation.y = Math.atan2(rs.tx, rs.tz);
-        rampGlow.rotation.x = -0.18;
-        scene.add(rampGlow);
       }
     } else if (sc.kind === 'arch') {
       // Grand limestone archway spanning the off-road shortcut cut!
@@ -600,15 +607,34 @@ export function buildTrackScene(track) {
     scene.add(portal);
   }
 
+  // Alternating sail flags outline the outer edges of the exposed turns.
+  for(let i=0;i<track.samples.length;i+=5) {
+    const s=track.samples[i];
+    if(Math.abs(s.curvature)<0.14) continue;
+    const side=Math.sign(s.curvature), d=side*(hw+cw+sw-1);
+    const flag=new THREE.Group();
+    flag.position.set(s.x+s.rx*d,s.y-Math.sin(s.bank)*d,s.z+s.rz*d);
+    flag.rotation.y=Math.atan2(s.tx,s.tz)+side*0.7;
+    const mast=new THREE.Mesh(new THREE.CylinderGeometry(0.075,0.106,7.5,6),towerMat);
+    mast.position.y=3.7;
+    const cloth=new THREE.Mesh(new THREE.BoxGeometry(1.64,5.25,0.12),i%2?accentTowerMat:new THREE.MeshStandardMaterial({color:0x0861ee}));
+    cloth.position.set(0.82,4.8,0);
+    cloth.rotation.z=-0.09;
+    const stripe=new THREE.Mesh(new THREE.BoxGeometry(1.7,0.61,0.16),towerMat);
+    stripe.position.set(0.81,5.2,0);
+    stripe.rotation.z=0.28;
+    flag.add(mast,cloth,stripe);scene.add(flag);
+  }
+
   // Spectator Grandstands beside the Home Straight and Marina Merge
   const gs1 = createGrandstand(48);
-  gs1.position.set(startFrame.x - 24, startFrame.y, startFrame.z - 12);
-  gs1.rotation.y = Math.PI * 0.5;
+  gs1.position.set(startFrame.x - 19, startFrame.y, startFrame.z - 12);
+  gs1.rotation.y = -Math.PI * 0.5;
   scene.add(gs1);
 
   const gs2 = createGrandstand(38);
-  gs2.position.set(startFrame.x + 24, startFrame.y, startFrame.z + 18);
-  gs2.rotation.y = -Math.PI * 0.5;
+  gs2.position.set(startFrame.x + 19, startFrame.y, startFrame.z + 18);
+  gs2.rotation.y = Math.PI * 0.5;
   scene.add(gs2);
 
   // Scenic Mediterranean Villas, Palm Trees, Hills, and Sailboats (all verified clear of road!)
@@ -628,8 +654,9 @@ export function buildTrackScene(track) {
   ];
   for (const [hx, hz, rad, height] of cliffPositions) {
     if (!isClearOfTrack(track, hx, hz, rad * 0.65 + 16)) continue;
-    const hill = new THREE.Mesh(new THREE.ConeGeometry(rad, height, 9), hillMat);
-    hill.position.set(hx, track.waterLevel + height * 0.45, hz);
+    const hill = new THREE.Mesh(new THREE.DodecahedronGeometry(rad,0), hillMat);
+    hill.position.set(hx,track.waterLevel-0.4,hz);
+    hill.scale.y=height/rad;
     hill.receiveShadow = true;
     scene.add(hill);
   }
@@ -660,7 +687,7 @@ export function buildTrackScene(track) {
   for (let i = 0; i < track.samples.length; i += 6) {
     const s = track.samples[i];
     for (const side of [-1, 1]) {
-      const dist = hw + cw + sw + 6.5 + rand() * 16;
+      const dist = hw + cw + sw + 3.5 + rand() * 10;
       const tx = s.x + s.rx * side * dist;
       const tz = s.z + s.rz * side * dist;
       // Don't plant palms in the open eastern bay water
@@ -673,6 +700,12 @@ export function buildTrackScene(track) {
     }
   }
 
+  if(track.theme==='coastal') {
+    buildBeaconIsland(scene,249,28,track.waterLevel,0.86);
+    buildBeaconIsland(scene,-185,-127,track.waterLevel,0.84);
+  }
+  batchPaint(scene);
+
   // Sailboats on the sparkling turquoise bay (coastal theme)
   const boats = [];
   if (track.theme === 'coastal') {
@@ -680,7 +713,7 @@ export function buildTrackScene(track) {
       [275, -135, 0.6],
       [295, -25, -0.4],
       [255, 85, 1.1],
-      [118, -95, 0.25],
+      [165,-82,0.85],
       [210, -210, -0.8],
     ];
     for (const [bx, bz, rot] of boatCoords) {

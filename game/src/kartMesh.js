@@ -2,7 +2,9 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { DRIFT_TIERS, ITEM_TYPES } from './config.js';
-import { createItemPrismTexture, createNumberPlateTexture } from './textures.js';
+import { batchPaint, paintDriverAndBody } from './paint.js';
+import { createPositionPip, createStunOrbit } from './signals.js';
+import { createNumberPlateTexture } from './textures.js';
 
 export function createKartVisual(kartState) {
   const { racer } = kartState;
@@ -10,12 +12,12 @@ export function createKartVisual(kartState) {
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
 
-  const bodyMat = new THREE.MeshStandardMaterial({ color: racer.bodyHex, roughness: 0.28, metalness: 0.22 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: racer.bodyHex, roughness: 0.29, metalness: 0.04, emissive:racer.bodyHex, emissiveIntensity:0.26 });
   const accentMat = new THREE.MeshStandardMaterial({ color: racer.accentHex, roughness: 0.35, metalness: 0.18 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.25 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.85 });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.92 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: racer.accentHex, roughness: 0.3, metalness: 0.6 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.27 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x25283a, roughness: 0.92 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: racer.accentHex, roughness: 0.3, metalness: 0.19 });
 
   // Grounded dark soft contact shadow directly under kart
   const shadowMesh = new THREE.Mesh(
@@ -26,74 +28,32 @@ export function createKartVisual(kartState) {
   shadowMesh.position.y = 0.05;
   root.add(shadowMesh);
 
-  // Lower floor pan & aerodynamic nosecone
-  const floorPan = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.26, 2.85), darkMat);
-  floorPan.position.set(0, 0.42, -0.05);
-  floorPan.castShadow = true;
-  bodyPivot.add(floorPan);
-
-  const mainChassis = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.44, 2.3), bodyMat);
-  mainChassis.position.set(0, 0.68, -0.1);
-  mainChassis.castShadow = true;
-  bodyPivot.add(mainChassis);
-
-  // Tapered front nosecone + front bumper wing
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.34, 1.05), bodyMat);
-  nose.position.set(0, 0.56, 1.38);
-  nose.rotation.x = 0.16;
-  nose.castShadow = true;
-  bodyPivot.add(nose);
-
-  const frontStripe = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.37, 2.55), accentMat);
-  frontStripe.position.set(0, 0.72, 0.22);
-  bodyPivot.add(frontStripe);
-
-  const frontWing = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.14, 0.44), accentMat);
-  frontWing.position.set(0, 0.40, 1.72);
-  frontWing.castShadow = true;
-  bodyPivot.add(frontWing);
-
-  // Sculpted sidepods
-  for (const side of [-1, 1]) {
-    const pod = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 1.48), bodyMat);
-    pod.position.set(side * 0.86, 0.58, -0.15);
-    pod.castShadow = true;
-    bodyPivot.add(pod);
-
-    const podTrim = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.10, 1.46), accentMat);
-    podTrim.position.set(side * 0.86, 0.72, -0.15);
-    bodyPivot.add(podTrim);
-  }
-
-  // Rear wing spoiler with crisp racing number plate
-  const wingStrutL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.62, 0.32), darkMat);
-  wingStrutL.position.set(-0.56, 1.06, -1.35);
-  const wingStrutR = wingStrutL.clone();
-  wingStrutR.position.x = 0.56;
-  bodyPivot.add(wingStrutL, wingStrutR);
-
-  const rearWing = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.15, 0.52), bodyMat);
-  rearWing.position.set(0, 1.38, -1.42);
-  rearWing.rotation.x = 0.18;
-  rearWing.castShadow = true;
-  bodyPivot.add(rearWing);
+  const driverGroup=paintDriverAndBody(bodyPivot,racer,bodyMat,accentMat,darkMat,chromeMat);
+  batchPaint(bodyPivot,true);
+  batchPaint(driverGroup,true);
+  const pip=createPositionPip(racer);
+  root.add(pip.sprite);
 
   const numTex = createNumberPlateTexture(racer.number, '#ffffff', racer.cssColor);
   const numPlate = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.72, 0.52),
+    new THREE.PlaneGeometry(0.81, 0.54),
     new THREE.MeshBasicMaterial({ map: numTex, side: THREE.DoubleSide })
   );
-  numPlate.position.set(0, 1.04, -1.58);
+  numPlate.position.set(0, 0.94, -1.77);
   numPlate.rotation.y = Math.PI;
   bodyPivot.add(numPlate);
 
   // Twin chrome exhaust pipes + dynamic layered boost flames
   const boostFlames = [];
   for (const side of [-1, 1]) {
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.65, 10), chromeMat);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.65, 10), chromeMat);
     pipe.rotation.x = Math.PI / 2 - 0.18;
-    pipe.position.set(side * 0.36, 0.78, -1.52);
+    pipe.position.set(side * 0.59, 0.70, -1.52);
     bodyPivot.add(pipe);
+    const port=new THREE.Mesh(new THREE.CylinderGeometry(0.165,0.165,0.08,14),darkMat);
+    port.rotation.x=Math.PI/2;
+    port.position.set(side*0.59,0.64,-1.85);
+    bodyPivot.add(port);
 
     const outerFlameMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
@@ -102,14 +62,14 @@ export function createKartVisual(kartState) {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const outerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 2.4, 10), outerFlameMat);
+    const outerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.31, 2.4, 12), outerFlameMat);
     outerFlame.rotation.x = -Math.PI / 2;
-    outerFlame.position.set(side * 0.36, 0.78, -2.85);
+    outerFlame.position.set(side * 0.59, 0.70, -2.85);
     outerFlame.visible = false;
     bodyPivot.add(outerFlame);
 
     const innerFlame = new THREE.Mesh(
-      new THREE.ConeGeometry(0.14, 1.5, 8),
+      new THREE.ConeGeometry(0.194, 1.64, 10),
       new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
@@ -119,7 +79,7 @@ export function createKartVisual(kartState) {
       })
     );
     innerFlame.rotation.x = -Math.PI / 2;
-    innerFlame.position.set(side * 0.36, 0.78, -2.42);
+    innerFlame.position.set(side * 0.59, 0.70, -2.42);
     innerFlame.visible = false;
     bodyPivot.add(innerFlame);
 
@@ -130,10 +90,10 @@ export function createKartVisual(kartState) {
   const frontWheelPivots = [];
   const spinWheels = [];
   const wheelCoords = [
-    [-0.98, 0.42, 1.05, 0.40, 0.34, true],
-    [0.98, 0.42, 1.05, 0.40, 0.34, true],
-    [-1.06, 0.47, -1.02, 0.47, 0.44, false],
-    [1.06, 0.47, -1.02, 0.47, 0.44, false],
+    [-1.08, 0.45, 1.05, 0.45, 0.42, true],
+    [1.08, 0.45, 1.05, 0.45, 0.42, true],
+    [-1.16, 0.53, -1.06, 0.53, 0.56, false],
+    [1.16, 0.53, -1.06, 0.53, 0.56, false],
   ];
   for (const [wx, wy, wz, rad, width, isFront] of wheelCoords) {
     const pivot = new THREE.Group();
@@ -149,45 +109,24 @@ export function createKartVisual(kartState) {
     rim.rotation.z = Math.PI / 2;
     wheelGroup.add(rim);
 
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(rad*0.81,0.027,5,22),bodyMat);
+    lip.rotation.y=Math.PI/2;
+    lip.position.x=Math.sign(wx)*(width*0.5+0.016);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(rad*0.29,rad*0.29,width+0.07,6),darkMat);
+    hub.rotation.z=Math.PI/2;
+    wheelGroup.add(lip,hub);
+    for(const side of [-1,1]) {
+      const seam=new THREE.Mesh(new THREE.CylinderGeometry(rad+0.004,rad+0.004,0.042,14,1,true),darkMat);
+      seam.rotation.z=Math.PI/2;
+      seam.position.x=width*side*0.26;
+      wheelGroup.add(seam);
+    }
+    batchPaint(wheelGroup);
     pivot.add(wheelGroup);
     bodyPivot.add(pivot);
     if (isFront) frontWheelPivots.push(pivot);
     spinWheels.push(wheelGroup);
   }
-
-  // Stylized leaning racing driver with color-matched helmet & glossy visor
-  const driverGroup = new THREE.Group();
-  driverGroup.position.set(0, 0.85, -0.18);
-
-  const torso = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.32, 0.40, 0.68, 10),
-    new THREE.MeshStandardMaterial({ color: racer.accentHex, roughness: 0.55 })
-  );
-  torso.position.y = 0.34;
-  torso.castShadow = true;
-  driverGroup.add(torso);
-
-  const helmet = new THREE.Mesh(
-    new THREE.SphereGeometry(0.42, 16, 14),
-    new THREE.MeshStandardMaterial({ color: racer.helmetHex, roughness: 0.18, metalness: 0.25 })
-  );
-  helmet.position.set(0, 0.92, 0.04);
-  helmet.castShadow = true;
-  driverGroup.add(helmet);
-
-  const visor = new THREE.Mesh(
-    new THREE.SphereGeometry(0.37, 14, 10, -Math.PI * 0.35, Math.PI * 0.7, Math.PI * 0.25, Math.PI * 0.32),
-    new THREE.MeshStandardMaterial({ color: racer.visorHex, roughness: 0.1, metalness: 0.8 })
-  );
-  visor.position.set(0, 0.93, 0.11);
-  driverGroup.add(visor);
-
-  const steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 6, 12), darkMat);
-  steerWheel.position.set(0, 0.46, 0.62);
-  steerWheel.rotation.x = -0.35;
-  driverGroup.add(steerWheel);
-
-  bodyPivot.add(driverGroup);
 
   // Rear tire glow sparks & wheel rims for crisp 3-tier drift readability without obscuring the chassis!
   const sparkGlowMat = new THREE.MeshBasicMaterial({
@@ -205,10 +144,10 @@ export function createKartVisual(kartState) {
   });
   const driftSparkFan = new THREE.Group();
   const sparkShards = [];
-  for (let i = 0; i < 22; i++) {
+  for (let i = 0; i < 34; i++) {
     const isCore = i % 3 === 0;
     const shard = new THREE.Mesh(
-      new THREE.ConeGeometry(isCore ? 0.055 : 0.085, isCore ? 0.55 : 0.78, 4),
+      new THREE.ConeGeometry(isCore ? 0.035 : 0.065, isCore ? 0.47 : 0.72, 4),
       isCore ? sparkCoreMat : sparkGlowMat
     );
     shard.visible = false;
@@ -221,11 +160,11 @@ export function createKartVisual(kartState) {
     });
   }
   // Glowing wheel-base spark emitters directly beside each rear slick
-  const wheelGlowL = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), sparkGlowMat);
-  wheelGlowL.position.set(-1.12, 0.26, -1.18);
+  const wheelGlowL = new THREE.Mesh(new THREE.SphereGeometry(0.205, 10, 8), sparkGlowMat);
+  wheelGlowL.position.set(-1.23, 0.24, -1.48);
   wheelGlowL.visible = false;
   const wheelGlowR = wheelGlowL.clone();
-  wheelGlowR.position.x = 1.12;
+  wheelGlowR.position.x = 1.23;
   driftSparkFan.add(wheelGlowL, wheelGlowR);
   bodyPivot.add(driftSparkFan);
 
@@ -272,17 +211,7 @@ export function createKartVisual(kartState) {
   warpRing.visible = false;
   bodyPivot.add(warpRing);
 
-  // Single-spin impact star halo (clearly shows spinout state!)
-  const spinHalo = new THREE.Group();
-  spinHalo.position.set(0, 2.35, 0);
-  spinHalo.visible = false;
-  const starMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
-  for (let i = 0; i < 6; i++) {
-    const ang = (i / 6) * Math.PI * 2;
-    const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), starMat);
-    star.position.set(Math.cos(ang) * 1.15, 0, Math.sin(ang) * 1.15);
-    spinHalo.add(star);
-  }
+  const spinHalo=createStunOrbit();
   root.add(spinHalo);
 
   // Incoming Seeker Bolt lock-on telegraph ring hovering visibly around targeted kart!
@@ -314,12 +243,16 @@ export function createKartVisual(kartState) {
     bodyPivot.rotation.set(
       state.pitch,
       state.driftSlip + state.spinAngle,
-      state.roll
+      state.roll, 'YXZ'
     );
 
     // Post-hit invulnerability smooth pulse
     const invulnFlash = state.invulnTimer > 0 && state.spinTimer <= 0 && Math.floor(timeSec * 16) % 2 === 0;
-    bodyPivot.visible = !invulnFlash;
+    bodyMat.emissive.setHex(invulnFlash ? 0xffffff : racer.bodyHex);
+    bodyMat.emissiveIntensity=invulnFlash ? 0.88 : 0.26;
+    pip.sprite.visible=!state.isPlayer && !state.finished && !state.spinTimer && state.speed>2;
+    if(pip.sprite.visible) pip.set(state.rank,!!state.incomingThreat);
+    spinHalo.rotation.z=Math.sin(timeSec*9)*0.23;
 
     // Driver leans into steering & drifting
     driverGroup.rotation.z = -(state.steerVisual * 0.22 + (state.drifting ? state.driftDir * 0.2 : 0));
@@ -333,21 +266,23 @@ export function createKartVisual(kartState) {
     }
 
     // Twin exhaust boost flames
-    const boosting = state.boostTimer > 0 || state.warpTimer > 0;
+    const boosting = (state.boostTimer > 0 || state.warpTimer > 0) && !state.finished;
     for (const f of boostFlames) {
       f.outerFlame.visible = boosting;
       f.innerFlame.visible = boosting;
       if (boosting) {
-        const flicker = 0.85 + Math.sin(timeSec * 52 + f.outerFlame.position.x * 10) * 0.28;
+        const flicker = 0.82 + Math.sin(timeSec * 52 + f.outerFlame.position.x * 10) * 0.09;
         const powerScale = state.warpTimer > 0 ? 1.55 : 1.05 + Math.min(0.45, state.boostPower * 0.015);
         f.outerFlame.scale.set(1.0, flicker * powerScale, 1.0);
         f.innerFlame.scale.set(1.0, flicker * powerScale * 0.9, 1.0);
+        f.outerFlame.position.z=-1.87-f.outerFlame.scale.y*1.2;
+        f.innerFlame.position.z=-1.87-f.innerFlame.scale.y*0.82;
         f.outerFlameMat.color.setHex(state.warpTimer > 0 ? 0xc084fc : (state.boostColor || 0x38bdf8));
       }
     }
 
     // 3-Tier Drift Sparks spraying cleanly outward & behind rear slicks (keeps #01 rear wing crisp!)
-    const showSparks = state.drifting && state.grounded;
+    const showSparks = state.drifting && state.grounded && !state.finished;
     wheelGlowL.visible = showSparks;
     wheelGlowR.visible = showSparks;
     if (showSparks) {
@@ -360,13 +295,14 @@ export function createKartVisual(kartState) {
       for (const sp of sparkShards) {
         const life = (timeSec * 4.2 + sp.seed) % 1;
         sp.mesh.visible = true;
-        const outDir = -state.driftDir;
+        const side=sp.side;
+        const arc=0.69+sp.spread*0.55;
         sp.mesh.position.set(
-          sp.side * 1.15 + outDir * (0.35 + life * 2.15 * intensity) + sp.spread * life * 0.6,
-          0.18 + Math.sin(life * Math.PI) * 0.82 * intensity,
-          -1.22 - life * 1.95 * intensity
+          side*(1.18+life*(1.22+sp.spread)*intensity),
+          0.19+Math.sin(life*Math.PI)*arc*intensity,
+          -1.29-life*(1.5+sp.seed)*intensity
         );
-        sp.mesh.rotation.set(-1.1 - life * 0.4, 0, outDir * 0.85);
+        sp.mesh.rotation.set(-Math.PI/2+Math.cos(life*Math.PI)*arc,0,-side*(0.56+sp.spread*0.32));
         const s = (1 - life * 0.65) * (0.72 + state.driftTier * 0.26);
         sp.mesh.scale.set(s, s * 1.15, s);
       }
@@ -375,7 +311,7 @@ export function createKartVisual(kartState) {
     }
 
     // Aegis shield, Slipstream Warp halo, single-spin stars, and incoming threat lock ring
-    const shielded = state.shieldTimer > 0;
+    const shielded = state.shieldTimer > 0 && !state.finished;
     shieldMesh.visible = shielded;
     shieldWire.visible = shielded;
     if (shielded) {
@@ -404,296 +340,4 @@ export function createKartVisual(kartState) {
   }
 
   return { root, sync };
-}
-
-export function createWorldVfxSystem(scene, itemSystem) {
-  // Persistent twin asphalt drift skidmarks (pooled flat quads laid along rear tires)
-  const MAX_SKIDS = 260;
-  const skidGeo = new THREE.PlaneGeometry(0.42, 1.35);
-  skidGeo.rotateX(-Math.PI / 2);
-  const skidMat = new THREE.MeshBasicMaterial({
-    color: 0x0f172a,
-    transparent: true,
-    opacity: 0.44,
-    depthWrite: false,
-  });
-  const skids = [];
-  let skidCursor = 0;
-  for (let i = 0; i < MAX_SKIDS; i++) {
-    const m = new THREE.Mesh(skidGeo, skidMat);
-    m.visible = false;
-    scene.add(m);
-    skids.push(m);
-  }
-
-  function stampSkidPair(kart) {
-    const cosH = Math.cos(kart.heading);
-    const sinH = Math.sin(kart.heading);
-    const rx = cosH;
-    const rz = -sinH;
-    for (const side of [-0.95, 0.95]) {
-      const quad = skids[skidCursor];
-      skidCursor = (skidCursor + 1) % MAX_SKIDS;
-      quad.visible = true;
-      quad.position.set(
-        kart.x - sinH * 1.05 + rx * side,
-        kart.groundY + 0.06,
-        kart.z - cosH * 1.05 + rz * side
-      );
-      quad.rotation.y = kart.heading;
-    }
-  }
-
-  // Floating rotating Item Prisms + floor glow pads
-  const prismTex = createItemPrismTexture();
-  const prismGeo = new THREE.BoxGeometry(1.75, 1.75, 1.75);
-  const prismMat = new THREE.MeshStandardMaterial({
-    map: prismTex,
-    emissive: 0x38bdf8,
-    emissiveIntensity: 0.35,
-    roughness: 0.2,
-    metalness: 0.15,
-  });
-  const floorRingGeo = new THREE.RingGeometry(0.95, 1.35, 18);
-  floorRingGeo.rotateX(-Math.PI / 2);
-  const floorRingMat = new THREE.MeshBasicMaterial({
-    color: 0xfde047,
-    transparent: true,
-    opacity: 0.65,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-
-  const boxMeshes = itemSystem.boxes.map((box) => {
-    const g = new THREE.Group();
-    const cube = new THREE.Mesh(prismGeo, prismMat);
-    cube.castShadow = true;
-    g.add(cube);
-
-    const ring = new THREE.Mesh(floorRingGeo, floorRingMat);
-    ring.position.y = -1.45;
-    g.add(ring);
-
-    g.position.set(box.x, box.y, box.z);
-    scene.add(g);
-    return { group: g, cube, ring };
-  });
-
-  // Dynamic pools for Seeker Bolts, Flare Mines, Bursts, and Victory Confetti
-  const boltMeshes = new Map();
-  const mineMeshes = new Map();
-  const burstMeshes = [];
-
-  const confettiGroup = new THREE.Group();
-  confettiGroup.visible = false;
-  const confettiPieces = [];
-  const confettiColors = [0xfacc15, 0xef4444, 0x38bdf8, 0x22c55e, 0xf43f5e, 0xffffff];
-  for (let i = 0; i < 80; i++) {
-    const piece = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.45, 0.24),
-      new THREE.MeshBasicMaterial({ color: confettiColors[i % confettiColors.length], side: THREE.DoubleSide })
-    );
-    confettiGroup.add(piece);
-    confettiPieces.push({
-      mesh: piece,
-      angle: (i / 80) * Math.PI * 2,
-      radius: 1.5 + (i % 7) * 1.15,
-      height: (i % 11) * 0.85,
-      speed: 1.8 + (i % 5) * 0.45,
-    });
-  }
-  scene.add(confettiGroup);
-
-  function createBoltMesh() {
-    const g = new THREE.Group();
-    const core = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.85, 1),
-      new THREE.MeshStandardMaterial({
-        color: 0x06b6d4,
-        emissive: 0x22d3ee,
-        emissiveIntensity: 0.95,
-        roughness: 0.18,
-      })
-    );
-    core.scale.set(0.68, 0.68, 1.85);
-    g.add(core);
-
-    const noseBand = new THREE.Mesh(
-      new THREE.TorusGeometry(0.62, 0.11, 8, 16),
-      new THREE.MeshBasicMaterial({ color: 0x0f172a })
-    );
-    noseBand.position.z = 0.2;
-    g.add(noseBand);
-
-    const aura = new THREE.Mesh(
-      new THREE.ConeGeometry(0.72, 4.2, 10),
-      new THREE.MeshBasicMaterial({
-        color: ITEM_TYPES.SEEKER_BOLT.hex,
-        transparent: true,
-        opacity: 0.65,
-        depthWrite: false,
-      })
-    );
-    aura.rotation.x = -Math.PI / 2;
-    aura.position.z = -2.0;
-    g.add(aura);
-
-    const halo = new THREE.Mesh(
-      new THREE.RingGeometry(1.15, 1.48, 20),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
-    );
-    halo.rotation.x = Math.PI / 2;
-    g.add(halo);
-
-    scene.add(g);
-    return g;
-  }
-
-  function createMineMesh() {
-    const g = new THREE.Group();
-    const orb = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.95, 0),
-      new THREE.MeshStandardMaterial({
-        color: ITEM_TYPES.FLARE_MINE.hex,
-        emissive: 0xea580c,
-        emissiveIntensity: 0.9,
-        roughness: 0.25,
-      })
-    );
-    g.add(orb);
-
-    // Unmistakable glowing ground danger ring so racers read the hazard before hitting!
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(2.05, 2.75, 24),
-      new THREE.MeshBasicMaterial({
-        color: 0xfb923c,
-        transparent: true,
-        opacity: 0.85,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      })
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = -0.45;
-    g.add(ring);
-
-    scene.add(g);
-    return { group: g, orb, ring };
-  }
-
-  let skidTick = 0;
-
-  function syncWorld(karts, timeSec, showConfettiAt = null) {
-    skidTick++;
-    if (skidTick % 2 === 0) {
-      for (const k of karts) {
-        if (k.drifting && k.grounded && k.speed > 20) {
-          stampSkidPair(k);
-        }
-      }
-    }
-
-    // Sync Item Prisms
-    for (let i = 0; i < itemSystem.boxes.length; i++) {
-      const box = itemSystem.boxes[i];
-      const vis = boxMeshes[i];
-      vis.group.visible = box.active;
-      if (box.active) {
-        vis.cube.rotation.y = box.phase;
-        vis.cube.rotation.x = Math.sin(box.phase * 0.7) * 0.42;
-        vis.cube.position.y = Math.sin(box.phase * 1.4) * 0.35;
-      }
-    }
-
-    // Sync Seeker Bolts
-    const activeBoltIds = new Set();
-    for (const bolt of itemSystem.bolts) {
-      activeBoltIds.add(bolt.id);
-      let mesh = boltMeshes.get(bolt.id);
-      if (!mesh) {
-        mesh = createBoltMesh();
-        boltMeshes.set(bolt.id, mesh);
-      }
-      mesh.position.set(bolt.x, bolt.y, bolt.z);
-      mesh.rotation.y = bolt.heading;
-    }
-    for (const [id, mesh] of boltMeshes.entries()) {
-      if (!activeBoltIds.has(id)) {
-        scene.remove(mesh);
-        boltMeshes.delete(id);
-      }
-    }
-
-    // Sync Flare Mines
-    const activeMineIds = new Set();
-    for (const mine of itemSystem.mines) {
-      activeMineIds.add(mine.id);
-      let vis = mineMeshes.get(mine.id);
-      if (!vis) {
-        vis = createMineMesh();
-        mineMeshes.set(mine.id, vis);
-      }
-      vis.group.position.set(mine.x, mine.y, mine.z);
-      vis.orb.rotation.y = mine.pulse;
-      const p = 0.88 + Math.sin(mine.pulse * 2.2) * 0.18;
-      vis.ring.scale.setScalar(p);
-    }
-    for (const [id, vis] of mineMeshes.entries()) {
-      if (!activeMineIds.has(id)) {
-        scene.remove(vis.group);
-        mineMeshes.delete(id);
-      }
-    }
-
-    // Sync burst expanding shock rings
-    while (burstMeshes.length < itemSystem.bursts.length) {
-      const m = new THREE.Mesh(
-        new THREE.RingGeometry(0.6, 1.25, 20),
-        new THREE.MeshBasicMaterial({
-          color: 0xffffff,
-          transparent: true,
-          opacity: 0.85,
-          side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      );
-      m.rotation.x = -Math.PI / 2;
-      scene.add(m);
-      burstMeshes.push(m);
-    }
-    for (let i = 0; i < burstMeshes.length; i++) {
-      const m = burstMeshes[i];
-      if (i < itemSystem.bursts.length) {
-        const b = itemSystem.bursts[i];
-        const u = b.age / b.duration;
-        m.visible = true;
-        m.position.set(b.x, b.y, b.z);
-        m.scale.setScalar(1 + u * 4.2);
-        m.material.color.setHex(b.colorHex);
-        m.material.opacity = Math.max(0, 1 - u);
-      } else {
-        m.visible = false;
-      }
-    }
-
-    // Celebratory finish-line confetti
-    if (showConfettiAt) {
-      confettiGroup.visible = true;
-      confettiGroup.position.set(showConfettiAt.x, showConfettiAt.y + 0.5, showConfettiAt.z);
-      for (const p of confettiPieces) {
-        const t = timeSec * p.speed + p.angle;
-        const y = ((p.height - timeSec * 2.2) % 9.5 + 9.5) % 9.5;
-        p.mesh.position.set(Math.cos(t * 0.6) * p.radius, y, Math.sin(t * 0.6) * p.radius);
-        p.mesh.rotation.set(t * 3.1, t * 2.2, t);
-      }
-    } else {
-      confettiGroup.visible = false;
-    }
-  }
-
-  return {
-    syncWorld,
-    stampSkidPair,
-  };
 }

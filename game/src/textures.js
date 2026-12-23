@@ -2,30 +2,12 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 
-function makeCanvas(w, h) {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return c;
-}
-
-function finalizeTexture(canvas, repeatX = 1, repeatY = 1, srgb = true) {
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 export function createAsphaltTexture(theme = 'coastal') {
   const c = makeCanvas(512, 512);
   const ctx = c.getContext('2d');
 
   // Rich warm charcoal base with subtle surface tonal variation
-  ctx.fillStyle = theme === 'canyon' ? '#38333a' : '#2d333f';
+  ctx.fillStyle = theme === 'canyon' ? '#655461' : '#505b71';
   ctx.fillRect(0, 0, 512, 512);
 
   // Subtle darker rubber racing groove along center-left and center-right tire lines
@@ -55,11 +37,11 @@ export function createAsphaltTexture(theme = 'coastal') {
 
   // Crisp outer white boundary lines (clear edge readability!)
   ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(10, 0, 14, 512);
-  ctx.fillRect(488, 0, 14, 512);
+  ctx.fillRect(10, 0, 11, 512);
+  ctx.fillRect(488, 0, 11, 512);
 
   // Subtle dashed center-line racing rhythm stripes
-  ctx.fillStyle = 'rgba(255, 245, 220, 0.36)';
+  ctx.fillStyle = 'rgba(255, 251, 225, 0.86)';
   for (let y = 24; y < 512; y += 128) {
     ctx.fillRect(250, y, 12, 64);
   }
@@ -70,8 +52,8 @@ export function createAsphaltTexture(theme = 'coastal') {
 export function createCurbTexture(theme = 'coastal') {
   const c = makeCanvas(128, 256);
   const ctx = c.getContext('2d');
-  const stripeA = theme === 'canyon' ? '#ea580c' : '#ef4444';
-  const stripeB = '#fff7e6';
+  const stripeA = theme === 'canyon' ? '#ff3700' : '#ff1030';
+  const stripeB = '#ffffff';
   for (let i = 0; i < 4; i++) {
     ctx.fillStyle = i % 2 === 0 ? stripeA : stripeB;
     ctx.fillRect(0, i * 64, 128, 64);
@@ -79,7 +61,7 @@ export function createCurbTexture(theme = 'coastal') {
   // Subtle bevel shadow on inner/outer edges for 3D crispness
   const edge = ctx.createLinearGradient(0, 0, 128, 0);
   edge.addColorStop(0, 'rgba(0,0,0,0.22)');
-  edge.addColorStop(0.18, 'rgba(255,255,255,0.14)');
+  edge.addColorStop(0.18, 'rgba(255,255,255,0.04)');
   edge.addColorStop(0.82, 'rgba(255,255,255,0.08)');
   edge.addColorStop(1, 'rgba(0,0,0,0.28)');
   ctx.fillStyle = edge;
@@ -162,8 +144,8 @@ export function createBoostPadTexture() {
 
   // Glowing side rails
   ctx.fillStyle = '#38bdf8';
-  ctx.fillRect(8, 0, 14, 512);
-  ctx.fillRect(234, 0, 14, 512);
+  ctx.fillRect(8, 0, 11, 512);
+  ctx.fillRect(234, 0, 11, 512);
 
   // Three crisp high-energy glowing chevrons pointing along -V (forward)
   const colors = ['#22d3ee', '#38bdf8', '#fde047'];
@@ -264,34 +246,20 @@ export function createOceanTexture() {
 }
 
 export function createItemPrismTexture() {
-  const c = makeCanvas(256, 256);
-  const ctx = c.getContext('2d');
-
-  const g = ctx.createLinearGradient(0, 0, 256, 256);
-  g.addColorStop(0, '#38bdf8');
-  g.addColorStop(0.5, '#f59e0b');
-  g.addColorStop(1, '#ec4899');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Crisp glowing diamond border
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 14;
-  ctx.strokeRect(14, 14, 228, 228);
-
-  // Bold high-contrast "?" badge
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
-  ctx.beginPath();
-  ctx.arc(128, 128, 78, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 132px system-ui, -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('?', 128, 136);
-
-  return finalizeTexture(c, 1, 1, true);
+  const c=makeCanvas(256,256), ctx=c.getContext('2d');
+  const g=ctx.createLinearGradient(0,0,0,256);
+  g.addColorStop(0,'#00faff');
+  g.addColorStop(0.36,'#0063ff');
+  g.addColorStop(0.8,'#5c1aff');
+  g.addColorStop(1,'#ff29af');
+  ctx.fillStyle=g; ctx.fillRect(0,0,256,256);
+  ctx.strokeStyle='#fff';ctx.lineWidth=12;
+  ctx.strokeRect(9,9,238,238);
+  ctx.lineWidth=14;ctx.strokeStyle='#091855';
+  ctx.fillStyle='#fffc7d';
+  ctx.font='900 232px Arial';ctx.textAlign='center';
+  ctx.strokeText('?',128,209);ctx.fillText('?',128,209);
+  return finalizeTexture(c);
 }
 
 export function createNumberPlateTexture(numberStr, bgHex = '#ffffff', textHex = '#0f172a') {
@@ -331,4 +299,22 @@ export function createCornerChevronTexture() {
     ctx.fill();
   }
   return finalizeTexture(c, 1, 1, true);
+}
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+function finalizeTexture(canvas, repeatX = 1, repeatY = 1, srgb = true) {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
 }

@@ -2,7 +2,40 @@
 
 import { DRIFT_TIERS, ITEM_TYPES, PHYSICS, TOTAL_LAPS } from './config.js';
 
+export function renderFinishPodium(el, raceState) {
+  const player = raceState.playerKart;
+  const ord = formatOrdinal(player.rank);
+  el.finishBanner.textContent = player.rank === 1
+    ? '1ST PLACE!'
+    : `${ord.num}${ord.suf} PLACE — FINISH!`;
+  el.finishBanner.dataset.rank = String(player.rank);
+  el.finishSub.textContent = `${raceState.track.name} · ${TOTAL_LAPS} LAPS COMPLETE`;
+
+  const standings = [...raceState.karts].sort((a, b) => a.rank - b.rank);
+  el.finishTable.innerHTML = standings.map((k) => {
+    const o = formatOrdinal(k.rank);
+    const timeTxt = k.finishTime != null
+      ? formatRaceTime(k.finishTime)
+      : 'RACING';
+    return `
+      <tr class="${k.isPlayer ? 'is-player' : ''}">
+        <td class="pos">${o.num}${o.suf}</td>
+        <td class="racer"><span class="dot" style="background:${k.racer.cssColor}"></span>#${k.number} ${k.name}${k.isPlayer ? ' (YOU)' : ''}</td>
+        <td class="time">${timeTxt}</td>
+      </tr>
+    `;
+  }).join('');
+
+  el.finishStats.innerHTML = `
+    <div class="stat-pill"><span>TOTAL TIME</span><strong>${formatRaceTime(player.finishTime ?? raceState.raceTime)}</strong></div>
+    <div class="stat-pill"><span>BEST LAP</span><strong>${formatRaceTime(player.bestLapTime ?? (raceState.raceTime / TOTAL_LAPS))}</strong></div>
+    <div class="stat-pill"><span>DRIFT BOOSTS</span><strong>${player.driftBoostsCount}</strong></div>
+    <div class="stat-pill"><span>SHORTCUTS</span><strong>${player.shortcutsTaken}</strong></div>
+  `;
+}
+
 const ITEM_SVGS = {
+  SHOCKWAVE: '<svg viewBox="0 0 48 48"><path d="M8 8Q-5 24 8 40M40 8Q53 24 40 40M14 13Q4 24 14 35M34 13Q44 24 34 35" stroke="#ff4287" stroke-width="4" fill="none"/><path d="M26 6L14 28H23L20 42L35 20H26Z" fill="#fff068"/></svg>',
   TURBO_CELL: `<svg viewBox="0 0 48 48" width="42" height="42"><path d="M27 4L10 27h12l-3 17 19-24H26l1-16z" fill="#22c55e" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"/></svg>`,
   SEEKER_BOLT: `<svg viewBox="0 0 48 48" width="42" height="42"><circle cx="24" cy="24" r="16" fill="none" stroke="#a5f3fc" stroke-width="3" stroke-dasharray="6 4"/><polygon points="24,6 35,34 24,27 13,34" fill="#06b6d4" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"/></svg>`,
   FLARE_MINE: `<svg viewBox="0 0 48 48" width="42" height="42"><circle cx="24" cy="24" r="10" fill="#f97316" stroke="#ffffff" stroke-width="2.5"/><path d="M24 5v6M24 37v6M5 24h6M37 24h6M11 11l4 4M33 33l4 4M37 11l-4 4M15 33l-4 4" stroke="#fed7aa" stroke-width="3.2" stroke-linecap="round"/></svg>`,
@@ -12,7 +45,7 @@ const ITEM_SVGS = {
 
 export function formatRaceTime(sec) {
   if (sec == null || !Number.isFinite(sec) || sec < 0) return '--:--.--';
-  const totalMs = Math.floor(sec * 100);
+  const totalMs = Math.round(sec * 100);
   const cs = totalMs % 100;
   const totalSec = Math.floor(totalMs / 100);
   const s = totalSec % 60;
@@ -182,7 +215,7 @@ export function createHudController(callbacks = {}) {
 
     const cx = w * 0.5;
     const cy = h * 0.48;
-    const count = 30;
+    const count = 49;
     speedCtx.save();
     speedCtx.strokeStyle = color;
     speedCtx.lineCap = 'round';
@@ -191,8 +224,9 @@ export function createHudController(callbacks = {}) {
       const pulse = 0.5 + 0.5 * Math.sin(timeSec * 22 + i * 2.1);
       const rInner = Math.min(w, h) * (0.44 + pulse * 0.08);
       const rOuter = Math.max(w, h) * 0.76;
-      speedCtx.globalAlpha = intensity * (0.24 + pulse * 0.36);
-      speedCtx.lineWidth = 2 + pulse * 2.5;
+      speedCtx.globalAlpha = intensity * (0.31 + pulse * 0.48);
+      speedCtx.strokeStyle = i%3===0 ? color : '#ffffff';
+      speedCtx.lineWidth = 1.2 + pulse * 3.8;
       speedCtx.beginPath();
       speedCtx.moveTo(cx + Math.cos(angle) * rInner, cy + Math.sin(angle) * rInner);
       speedCtx.lineTo(cx + Math.cos(angle) * rOuter, cy + Math.sin(angle) * rOuter);
@@ -208,38 +242,6 @@ export function createHudController(callbacks = {}) {
     }
   }
 
-  function renderFinishScreen(raceState) {
-    const player = raceState.playerKart;
-    const ord = formatOrdinal(player.rank);
-    el.finishBanner.textContent = player.rank === 1
-      ? '1ST PLACE — CHECKERED FLAG!'
-      : `${ord.num}${ord.suf} PLACE — FINISH!`;
-    el.finishBanner.dataset.rank = String(player.rank);
-    el.finishSub.textContent = `${raceState.track.name} · ${TOTAL_LAPS} LAPS COMPLETE`;
-
-    const standings = [...raceState.karts].sort((a, b) => a.rank - b.rank);
-    el.finishTable.innerHTML = standings.map((k) => {
-      const o = formatOrdinal(k.rank);
-      const timeTxt = k.finishTime != null
-        ? formatRaceTime(k.finishTime)
-        : formatRaceTime(raceState.raceTime + Math.max(0.4, (TOTAL_LAPS - k.totalProgress) * 26));
-      return `
-        <tr class="${k.isPlayer ? 'is-player' : ''}">
-          <td class="pos">${o.num}${o.suf}</td>
-          <td class="racer"><span class="dot" style="background:${k.racer.cssColor}"></span>#${k.number} ${k.name}${k.isPlayer ? ' (YOU)' : ''}</td>
-          <td class="time">${timeTxt}</td>
-        </tr>
-      `;
-    }).join('');
-
-    el.finishStats.innerHTML = `
-      <div class="stat-pill"><span>TOTAL TIME</span><strong>${formatRaceTime(player.finishTime ?? raceState.raceTime)}</strong></div>
-      <div class="stat-pill"><span>BEST LAP</span><strong>${formatRaceTime(player.bestLapTime ?? (raceState.raceTime / TOTAL_LAPS))}</strong></div>
-      <div class="stat-pill"><span>DRIFT BOOSTS</span><strong>${player.driftBoostsCount}</strong></div>
-      <div class="stat-pill"><span>SHORTCUTS</span><strong>${player.shortcutsTaken}</strong></div>
-    `;
-  }
-
   function update(raceState, dt, timeSec) {
     const { mode, playerKart, track, karts, countdown, raceTime } = raceState;
 
@@ -250,7 +252,7 @@ export function createHudController(callbacks = {}) {
     el.hudRoot.classList.toggle('is-finished', mode === 'finished');
 
     if (mode === 'finished') {
-      renderFinishScreen(raceState);
+      renderFinishPodium(el, raceState);
     }
 
     if (!playerKart) return;
@@ -267,7 +269,8 @@ export function createHudController(callbacks = {}) {
     el.rankBadge.dataset.rank = String(playerKart.rank);
 
     // Top-center item slot
-    const shownItemKey = playerKart.rouletteTimer > 0 ? playerKart.roulettePreview : playerKart.heldItem;
+    const pulse = !playerKart.heldItem && raceState.itemSystem.waves.some(w => w.ownerId===playerKart.id);
+    const shownItemKey = pulse ? 'SHOCKWAVE' : playerKart.rouletteTimer > 0 ? playerKart.roulettePreview : playerKart.heldItem;
     if (shownItemKey && ITEM_TYPES[shownItemKey]) {
       const spec = ITEM_TYPES[shownItemKey];
       el.itemSlot.classList.add('has-item');
@@ -276,14 +279,16 @@ export function createHudController(callbacks = {}) {
       el.itemIcon.innerHTML = ITEM_SVGS[shownItemKey] ?? '';
       el.itemName.textContent = playerKart.rouletteTimer > 0 ? 'ROLLING...' : spec.name;
       el.itemName.style.color = spec.accent;
-      el.itemHint.textContent = playerKart.rouletteTimer > 0 ? 'PICKUP' : 'SPACE / CLICK';
+      el.itemHint.textContent = pulse ? 'PULSE ACTIVE' : playerKart.rouletteTimer > 0 ? 'PICKUP' : 'SPACE / CLICK';
     } else {
       el.itemSlot.classList.remove('has-item', 'rolling');
       el.itemSlot.style.borderColor = 'rgba(255,255,255,0.28)';
-      el.itemIcon.innerHTML = `<span class="empty-q">?</span>`;
-      el.itemName.textContent = 'ITEM BOX';
+      el.itemIcon.innerHTML = mode==='countdown'
+        ? '<svg viewBox="0 0 48 48"><path d="M7 43V6" stroke="white" stroke-width="3"/><path fill="#ffd532" d="M9 6h32v23H9z"/><path fill="#15233f" d="M9 6h8v8H9zm16 0h8v8h-8zM17 14h8v8h-8zm16 0h8v8h-8zM9 22h8v7H9zm16 0h8v7h-8z"/></svg>'
+        : '<span class="empty-q">?</span>';
+      el.itemName.textContent = mode==='countdown' ? track.name.replace(' CIRCUIT','').replace(' LOOP','') : 'ITEM BOX';
       el.itemName.style.color = '#cbd5e1';
-      el.itemHint.textContent = 'HIT PRISMS';
+      el.itemHint.textContent = mode==='countdown' ? '3 LAPS   /   2 SHORTCUTS' : 'HIT PRISMS';
     }
 
     // Bottom-right speedometer & drift/boost gauge
@@ -298,7 +303,9 @@ export function createHudController(callbacks = {}) {
     } else if (playerKart.boostTimer > 0) {
       el.driftFill.style.width = `${Math.min(100, (playerKart.boostTimer / 1.8) * 100)}%`;
       el.driftFill.style.background = 'linear-gradient(90deg, #38bdf8, #fbbf24)';
-      el.driftLabel.textContent = playerKart.boostLabel || 'BOOST ACTIVE!';
+      el.driftLabel.textContent = playerKart.drifting
+        ? 'DRIFT '+playerKart.driftTier+'   /   BOOST'
+        : playerKart.boostLabel || 'BOOST ACTIVE!';
       el.driftLabel.style.color = '#fde047';
     } else if (playerKart.drifting) {
       const pct = Math.min(100, (playerKart.driftCharge / DRIFT_TIERS[2].chargeTime) * 100);
@@ -319,7 +326,7 @@ export function createHudController(callbacks = {}) {
     if (playerKart.incomingThreat && mode === 'racing') {
       const t = playerKart.incomingThreat;
       el.threatBanner.classList.remove('hidden');
-      el.threatBanner.textContent = t.kind === 'SEEKER_BOLT'
+      el.threatBanner.textContent = t.kind === 'SHOCKWAVE' ? 'SHOCKWAVE   /   SHIELD NOW' : t.kind === 'SEEKER_BOLT'
         ? `⚠ INCOMING SEEKER BOLT (${Math.round(t.dist)}m)`
         : `⚠ FLARE MINE AHEAD (${Math.round(t.dist)}m)`;
     } else if (playerKart.wrongWay && mode === 'racing') {
@@ -343,6 +350,10 @@ export function createHudController(callbacks = {}) {
         el.callout.style.color = secLeft === 1 ? '#fbbf24' : '#ffffff';
       }
       el.callout.classList.add('is-countdown');
+    } else if (mode==='racing' && playerKart.drifting && playerKart.driftTier>0 && playerKart.boostTimer>0) {
+      el.callout.classList.remove('hidden','is-countdown');
+      el.callout.textContent = 'DRIFT  +  '+DRIFT_TIERS[playerKart.driftTier-1].label;
+      el.callout.style.color = '#ffda22';
     } else if (calloutTimer > 0 && activeCalloutText) {
       el.callout.classList.remove('hidden', 'is-countdown');
       el.callout.textContent = activeCalloutText;
