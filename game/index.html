@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Suncrest GP — Coastal Solar Kart Championship</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <canvas id="game-canvas" aria-label="Suncrest GP 3D Kart Racer"></canvas>
+  <canvas id="speed-lines" aria-hidden="true"></canvas>
+
+  <!-- Live Motorsport Broadcast HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top-left">
+      <div class="panel lap-panel">
+        <div id="hud-lap" class="lap-value">LAP 1 / 3</div>
+        <div id="hud-time" class="time-value">00:00.00</div>
+      </div>
+    </div>
+
+    <div class="hud-top-center">
+      <div id="hud-item-slot" class="item-slot">
+        <div id="hud-item-icon" class="item-icon"><span class="empty-q">?</span></div>
+        <div class="item-meta">
+          <div id="hud-item-name" class="item-name">ITEM BOX</div>
+          <div id="hud-item-hint" class="item-hint">HIT PRISMS</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <div id="hud-rank-badge" class="rank-badge" data-rank="1">
+        <span id="hud-rank-num" class="rank-num">1</span><span id="hud-rank-suf" class="rank-suf">ST</span>
+        <span class="rank-total">/ 6</span>
+      </div>
+      <div class="hud-mini-controls">
+        <button id="btn-mute" class="mini-btn" type="button">SOUND ON</button>
+        <button id="btn-pause" class="mini-btn" type="button">PAUSE</button>
+      </div>
+    </div>
+
+    <div id="hud-threat" class="threat-banner hidden">⚠ INCOMING SEEKER BOLT</div>
+    <div id="hud-callout" class="center-callout hidden">3</div>
+
+    <div class="hud-bottom-left">
+      <div class="panel minimap-panel">
+        <canvas id="minimap" width="168" height="168"></canvas>
+        <div class="minimap-legend"><span class="legend-dash"></span> SHORTCUT</div>
+      </div>
+    </div>
+
+    <div class="hud-bottom-right">
+      <div class="panel speed-panel">
+        <div class="speed-row">
+          <span id="hud-speed" class="speed-num">0</span>
+          <span class="speed-unit">KM/H</span>
+        </div>
+        <div class="drift-track">
+          <div id="hud-drift-fill" class="drift-fill"></div>
+        </div>
+        <div id="hud-drift-label" class="drift-label">HOLD SHIFT TO DRIFT</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sleek Title Screen Overlay (keeps live 3D starting grid visible behind!) -->
+  <div id="overlay-title" class="overlay-screen">
+    <div class="title-card">
+      <div class="title-eyebrow">COASTAL SOLAR KART CHAMPIONSHIP</div>
+      <h1 class="title-logo">SUNCREST GP</h1>
+      <p class="title-tagline">Carve apexes, chain 3-tier drift turbos, launch coastal pier shortcuts, and trigger comeback items to cross first.</p>
+
+      <div class="track-picker">
+        <button type="button" class="track-btn active" data-track-id="solstice-bay">
+          <strong>SOLSTICE BAY CIRCUIT</strong>
+          <span>Turquoise Cove · Timber Pier Jump · Cliff Arch Cut</span>
+        </button>
+        <button type="button" class="track-btn" data-track-id="amber-canyon">
+          <strong>AMBER CANYON LOOP</strong>
+          <span>Red Mesa Gorge · Solar Viaduct Jump · Arroyo Cut</span>
+        </button>
+      </div>
+
+      <button id="btn-start-race" class="primary-btn" type="button">START GRAND PRIX</button>
+
+      <div class="controls-strip">
+        <span><b>W A S D</b> / <b>ARROWS</b> Drive</span>
+        <span><b>SHIFT</b> / <b>RMB</b> Hop &amp; Drift</span>
+        <span><b>SPACE</b> / <b>CLICK</b> Use Item</span>
+        <span><b>C</b> Look Back</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Overlay -->
+  <div id="overlay-pause" class="overlay-screen hidden">
+    <div class="modal-card">
+      <h2>RACE PAUSED</h2>
+      <p class="modal-sub">Tip: Hold <b>SHIFT</b> into corners until sparks flash gold or magenta, then release for a massive turbo surge.</p>
+      <div class="modal-actions">
+        <button id="btn-resume" class="primary-btn" type="button">RESUME RACE</button>
+        <button id="btn-restart" class="secondary-btn" type="button">RESTART GRID</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Checkered Flag Victory & Results Overlay -->
+  <div id="overlay-finish" class="overlay-screen finish-screen hidden">
+    <div class="finish-card">
+      <div id="finish-rank-banner" class="finish-banner" data-rank="1">1ST PLACE — CHECKERED FLAG!</div>
+      <div id="finish-subline" class="finish-sub">SOLSTICE BAY CIRCUIT · 3 LAPS COMPLETE</div>
+
+      <div id="finish-stats" class="finish-stats"></div>
+
+      <table class="standings-table">
+        <thead>
+          <tr><th>POS</th><th>DRIVER</th><th>TIME</th></tr>
+        </thead>
+        <tbody id="finish-standings"></tbody>
+      </table>
+
+      <div class="modal-actions">
+        <button id="btn-play-again" class="primary-btn" type="button">RACE AGAIN</button>
+        <button id="btn-switch-track" class="secondary-btn" type="button">NEXT CIRCUIT</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
